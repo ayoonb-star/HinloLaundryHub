@@ -1,15 +1,83 @@
-import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton, AppScreen, Card, Colors, PageHeader, Pill, Row, SectionTitle, money } from '@/components/laundry-ui';
-import { useLaundry } from '@/context/laundry-context';
+import { getApiErrorMessage } from '@/services/api-client';
+import { getCustomerOrders, getOrderStatusLabel } from '@/services/laundry-api';
+import type { CustomerOrder } from '@/services/laundry-api';
 
 const STAGES = ['Booked', 'Received', 'Washing', 'Drying', 'Folding', 'Ready', 'Picked up'];
 
-export default function OrdersScreen() {
-  const { booking, updateBooking } = useLaundry();
+function formatTime(value: string) {
+  const [hourText, minute] = value.split(':');
+  const hour = Number(hourText);
+  return `${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`;
+}
 
-  if (!booking) {
+function formatDate(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export default function OrdersScreen() {
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const reloadOrders = useRef<() => void>(() => {});
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const loadOrders = () => {
+      setIsLoading(true);
+      setLoadError(null);
+      getCustomerOrders()
+        .then((result) => {
+          if (active) setOrders(result);
+        })
+        .catch((error: unknown) => {
+          if (active) setLoadError(getApiErrorMessage(error));
+        })
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    };
+    reloadOrders.current = loadOrders;
+    loadOrders();
+    return () => {
+      active = false;
+      reloadOrders.current = () => {};
+    };
+  }, []));
+
+  if (isLoading) {
+    return (
+      <AppScreen>
+        <PageHeader eyebrow="My laundry" title="My orders" detail="Follow every step from drop-off to pickup." />
+        <Card style={styles.stateCard}>
+          <ActivityIndicator color={Colors.primary} />
+          <Text style={styles.emptyText}>Loading your orders...</Text>
+        </Card>
+      </AppScreen>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppScreen>
+        <PageHeader eyebrow="My laundry" title="My orders" detail="Follow every step from drop-off to pickup." />
+        <Card style={styles.stateCard}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{loadError}</Text>
+          <ActionButton onPress={() => reloadOrders.current()}>Try again</ActionButton>
+        </Card>
+      </AppScreen>
+    );
+  }
+
+  if (orders.length === 0) {
     return (
       <AppScreen>
         <PageHeader eyebrow="My laundry" title="My orders" detail="Follow every step from drop-off to pickup." />
@@ -23,102 +91,114 @@ export default function OrdersScreen() {
     );
   }
 
-  const currentStage = Math.max(0, STAGES.indexOf(booking.status));
-  const quantity = booking.verifiedQuantity ?? booking.quantity;
-  const amount = quantity * booking.service.rate * (1 - booking.discountRate) + booking.addonTotal;
-  const isComplete = booking.status === 'Picked up';
-
   return (
     <AppScreen>
       <PageHeader eyebrow="Order tracking" title="My orders" detail="Your laundry journey, updated by the branch team." />
-      <Card style={styles.orderHero}>
-        <Row style={styles.orderTitle}>
-          <View style={styles.orderTitleText}>
-            <Text style={styles.reference}>#{booking.reference}</Text>
-            <Text style={styles.address}>Impalambong Main Branch</Text>
-          </View>
-          <Pill tone={isComplete ? 'green' : booking.status === 'Ready' ? 'green' : 'amber'}>{booking.status.toUpperCase()}</Pill>
-        </Row>
-        <View style={styles.washStatus}>
-          <Text style={styles.washStatusLabel}>{isComplete ? 'Order completed' : `Current status: ${booking.status}`}</Text>
-          <Text style={styles.washStatusText}>{booking.service.name} · Drop-off {booking.date}, {booking.slot}</Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${(currentStage / (STAGES.length - 1)) * 100}%` }]} />
-        </View>
-        <Text style={styles.progressCaption}>Step {currentStage + 1} of {STAGES.length}</Text>
-      </Card>
+      {orders.map((order) => {
+        const statusLabel = getOrderStatusLabel(order.status);
+        const currentStage = STAGES.indexOf(statusLabel);
+        const isComplete = order.status === 'Completed';
+        const isCancelled = order.status === 'Cancelled';
+        const isReady = order.status === 'Ready for Claim';
+        const quantity = order.actualQuantity ?? order.estimatedQuantity;
+        const isWeightBased = order.pricingType === 'per_kilo';
+        const slot = `${formatTime(order.startTime)} - ${formatTime(order.endTime)}`;
+        const statusTone = isCancelled ? 'red' : isComplete || isReady ? 'green' : 'amber';
 
-      <Card>
-        <SectionTitle title="Laundry journey" detail="Your order moves through these care steps" />
-        <View style={styles.timeline}>
-          {STAGES.map((stage, index) => {
-            const done = index < currentStage;
-            const active = index === currentStage;
-            return (
-              <View key={stage} style={styles.stage}>
-                <View style={[styles.stageDot, done && styles.stageDone, active && styles.stageActive]}>
-                  <Text style={[styles.stageNumber, (done || active) && styles.stageNumberActive]}>{done ? '✓' : index + 1}</Text>
+        return (
+          <View key={order.orderNo} style={styles.orderGroup}>
+            <Card style={styles.orderHero}>
+              <Row style={styles.orderTitle}>
+                <View style={styles.orderTitleText}>
+                  <Text style={styles.reference}>#{order.orderNo}</Text>
+                  <Text style={styles.address}>Impalambong Main Branch</Text>
                 </View>
-                <View style={styles.stageCopy}>
-                  <Text style={[styles.stageTitle, active && styles.activeText]}>{stage}</Text>
-                  <Text style={styles.stageDetail}>
-                    {stage === 'Booked' ? `Drop-off scheduled for ${booking.date}` :
-                      stage === 'Received' ? 'Team verifies your items and records the weight' :
-                        stage === 'Washing' ? 'Care cycle started at the branch' :
-                          stage === 'Ready' ? 'Your bundle is ready for collection' :
-                            stage === 'Picked up' ? 'Order collected and closed' : 'Care team is preparing your items'}
-                  </Text>
-                </View>
-                {active ? <Pill tone="blue">NOW</Pill> : null}
+                <Pill tone={statusTone}>{statusLabel.toUpperCase()}</Pill>
+              </Row>
+              <View style={styles.washStatus}>
+                <Text style={styles.washStatusLabel}>
+                  {isCancelled ? 'Order cancelled' : isComplete ? 'Order completed' : `Current status: ${statusLabel}`}
+                </Text>
+                <Text style={styles.washStatusText}>
+                  {order.serviceName} · Drop-off {formatDate(order.slotDate)}, {slot}
+                </Text>
               </View>
-            );
-          })}
-        </View>
-      </Card>
+              {!isCancelled ? (
+                <>
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${(currentStage / (STAGES.length - 1)) * 100}%` }]} />
+                  </View>
+                  <Text style={styles.progressCaption}>Step {currentStage + 1} of {STAGES.length}</Text>
+                </>
+              ) : null}
+            </Card>
 
-      <Card>
-        <SectionTitle title="Digital claim stub" detail="Show this booking reference to staff at drop-off or pickup." />
-        <View style={styles.claimBox}>
-          <Text style={styles.claimLabel}>BOOKING REFERENCE</Text>
-          <Text selectable style={styles.claimCode}>{booking.reference}</Text>
-          <Text style={styles.claimHint}>A scannable claim QR can be enabled when the booking API is connected.</Text>
-        </View>
-        <View style={styles.ticketLine}>
-          <Text style={styles.ticketLabel}>Service</Text>
-          <Text style={styles.ticketValue}>{booking.service.name}</Text>
-        </View>
-        <View style={styles.ticketLine}>
-          <Text style={styles.ticketLabel}>Load</Text>
-          <Text style={styles.ticketValue}>{quantity.toFixed(1)} {booking.service.unit}{booking.verifiedQuantity === null ? ' (estimated)' : ' (verified)'}</Text>
-        </View>
-        {booking.addons.length > 0 ? (
-          <View style={styles.ticketLine}>
-            <Text style={styles.ticketLabel}>Add-ons</Text>
-            <Text style={styles.ticketValue}>{booking.addons.join(', ')}</Text>
-          </View>
-        ) : null}
-        <View style={styles.ticketLine}>
-          <Text style={styles.ticketLabel}>{booking.verifiedQuantity === null ? 'Estimated amount' : 'Verified payable'}</Text>
-          <Text style={styles.ticketAmount}>{money(amount)}</Text>
-        </View>
-        {booking.discountRate > 0 ? (
-          <View style={styles.ticketLine}>
-            <Text style={styles.ticketLabel}>Wash-Dry-Fold promo</Text>
-            <Text style={styles.ticketValue}>10% discount applied</Text>
-          </View>
-        ) : null}
-        {booking.notes ? <Text style={styles.notes}>Wash notes: {booking.notes}</Text> : null}
-      </Card>
+            {!isCancelled ? (
+              <Card>
+                <SectionTitle title="Laundry journey" detail="Your order moves through these care steps" />
+                <View style={styles.timeline}>
+                  {STAGES.map((stage, index) => {
+                    const done = index < currentStage;
+                    const active = index === currentStage;
+                    return (
+                      <View key={stage} style={styles.stage}>
+                        <View style={[styles.stageDot, done && styles.stageDone, active && styles.stageActive]}>
+                          <Text style={[styles.stageNumber, (done || active) && styles.stageNumberActive]}>{done ? '✓' : index + 1}</Text>
+                        </View>
+                        <View style={styles.stageCopy}>
+                          <Text style={[styles.stageTitle, active && styles.activeText]}>{stage}</Text>
+                          <Text style={styles.stageDetail}>
+                            {stage === 'Booked' ? `Drop-off scheduled for ${formatDate(order.slotDate)}` :
+                              stage === 'Received' ? 'Team verifies your items and records the weight' :
+                                stage === 'Washing' ? 'Care cycle started at the branch' :
+                                  stage === 'Folding' ? 'Care team is ironing and folding your items' :
+                                    stage === 'Ready' ? 'Your order is ready for collection' :
+                                      stage === 'Picked up' ? 'Order completed' : 'Care team is preparing your items'}
+                          </Text>
+                        </View>
+                        {active ? <Pill tone="blue">NOW</Pill> : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </Card>
+            ) : null}
 
-      {!isComplete ? (
-        <ActionButton secondary onPress={() => updateBooking({ status: 'Picked up' })}>Mark as picked up</ActionButton>
-      ) : null}
+            <Card>
+              <SectionTitle title="Order details" detail="Use this booking reference when speaking with branch staff." />
+              <View style={styles.claimBox}>
+                <Text style={styles.claimLabel}>BOOKING REFERENCE</Text>
+                <Text selectable style={styles.claimCode}>{order.orderNo}</Text>
+              </View>
+              <View style={styles.ticketLine}>
+                <Text style={styles.ticketLabel}>Service</Text>
+                <Text style={styles.ticketValue}>{order.serviceName}</Text>
+              </View>
+              <View style={styles.ticketLine}>
+                <Text style={styles.ticketLabel}>Load</Text>
+                <Text style={styles.ticketValue}>
+                  {quantity.toFixed(isWeightBased ? 1 : 0)} {isWeightBased ? 'kg' : 'items'}
+                  {order.actualQuantity === null ? ' (estimated)' : ' (verified)'}
+                </Text>
+              </View>
+              <View style={styles.ticketLine}>
+                <Text style={styles.ticketLabel}>{order.actualQuantity === null ? 'Estimated service total' : 'Service total'}</Text>
+                <Text style={styles.ticketAmount}>{money(order.totalPrice)}</Text>
+              </View>
+              <Text style={styles.paymentNote}>Payment status is not recorded in LabadaHub.</Text>
+              {order.notes ? <Text style={styles.notes}>Wash notes: {order.notes}</Text> : null}
+            </Card>
+          </View>
+        );
+      })}
     </AppScreen>
   );
 }
 
 const styles = StyleSheet.create({
+  orderGroup: { gap: 16 },
+  stateCard: { alignItems: 'center', gap: 12 },
+  errorText: { color: Colors.red, fontSize: 12, lineHeight: 18 },
   orderHero: { backgroundColor: '#f5fbff' },
   orderTitle: { justifyContent: 'space-between', alignItems: 'flex-start' },
   orderTitleText: { flex: 1, gap: 4 },
@@ -144,11 +224,11 @@ const styles = StyleSheet.create({
   claimBox: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#f2f8fc', borderWidth: 1, borderColor: '#dbeaf3', borderRadius: 15, padding: 18, gap: 6 },
   claimLabel: { color: Colors.muted, fontSize: 9, fontWeight: '800', letterSpacing: 1 },
   claimCode: { color: Colors.primaryDark, fontSize: 25, fontWeight: '800', letterSpacing: 1.2 },
-  claimHint: { color: Colors.muted, textAlign: 'center', fontSize: 10, lineHeight: 15 },
   ticketLine: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingVertical: 4 },
   ticketLabel: { color: Colors.muted, fontSize: 11 },
   ticketValue: { flex: 1, color: Colors.ink, fontSize: 11, fontWeight: '600', textAlign: 'right' },
   ticketAmount: { color: Colors.primary, fontSize: 15, fontWeight: '800' },
+  paymentNote: { color: Colors.muted, fontSize: 10, lineHeight: 15 },
   notes: { color: Colors.muted, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 10, fontSize: 11, lineHeight: 16 },
   emptyIcon: { alignSelf: 'center', color: Colors.primary, fontSize: 42, fontWeight: '300' },
   emptyTitle: { color: Colors.ink, fontSize: 18, fontWeight: '800', textAlign: 'center' },

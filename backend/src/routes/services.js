@@ -3,6 +3,15 @@ const db = require('../config/db');
 const { authenticate, authorize } = require('../middleware/auth');
 
 const PRICING_TYPES = ['per_kilo', 'per_item'];
+const ACTIVE_ORDER_STATUSES = [
+  'Booked',
+  'Received',
+  'Washing',
+  'Drying',
+  'Ironing and Folding',
+  'Ready for Claim',
+  'Completed',
+];
 
 const isMoney = (n) =>
   Number.isFinite(n) && n > 0 && n <= 99999999.99 &&
@@ -36,15 +45,19 @@ const parseBool = (v) => {
 
 /* ---------------- SERVICES ---------------- */
 
-// List services. Customers/staff see active only; admin can add ?include_inactive=true
+// List active, bookable services.
 router.get('/', authenticate, async (req, res) => {
   try {
-    const showAll = req.user.role === 'admin' && req.query.include_inactive === 'true';
     const [rows] = await db.query(
       `SELECT id, name, pricing_type, price, description, is_addon, is_active
-       FROM services ${showAll ? '' : 'WHERE is_active = TRUE'}
+       FROM services
+       WHERE is_active = TRUE AND is_addon = FALSE
        ORDER BY name`);
-    res.json(rows);
+    res.json(rows.map((row) => ({
+      ...row,
+      is_addon: false,
+      is_active: true,
+    })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Could not load services' });
@@ -95,19 +108,30 @@ router.post('/', authenticate, authorize('admin'), async (req, res) => {
 // Admin can add ?all=true to include closed slots and slots that already started today.
 router.get('/slots', authenticate, async (req, res) => {
   try {
-    const showAll = req.user.role === 'admin' && req.query.all === 'true';
-    const where = showAll
-      ? 't.slot_date >= CURDATE()'
-      : 't.is_open = 1 AND TIMESTAMP(t.slot_date, t.start_time) > NOW()';
+    const statusPlaceholders = ACTIVE_ORDER_STATUSES.map(() => '?').join(', ');
     const [rows] = await db.query(
-      `SELECT t.id, t.slot_date, t.start_time, t.end_time, t.max_bookings, t.is_open,
+      `SELECT t.id,
+              DATE_FORMAT(t.slot_date, '%Y-%m-%d') AS slot_date,
+              TIME_FORMAT(t.start_time, '%H:%i:%s') AS start_time,
+              TIME_FORMAT(t.end_time, '%H:%i:%s') AS end_time,
+              t.max_bookings, t.is_open,
               t.max_bookings - COUNT(o.id) AS remaining
        FROM time_slots t
-       LEFT JOIN orders o ON o.slot_id = t.id AND o.status <> 'Cancelled'
-       WHERE ${where}
+       LEFT JOIN orders o
+         ON o.slot_id = t.id
+        AND o.status IN (${statusPlaceholders})
+       WHERE t.is_open = TRUE
+         AND TIMESTAMP(t.slot_date, t.start_time) > NOW()
        GROUP BY t.id
-       ORDER BY t.slot_date, t.start_time`);
-    res.json(rows);
+       HAVING COUNT(o.id) < t.max_bookings
+       ORDER BY t.slot_date, t.start_time`,
+      ACTIVE_ORDER_STATUSES);
+    res.json(rows.map((row) => ({
+      ...row,
+      max_bookings: Number(row.max_bookings),
+      is_open: true,
+      remaining: Number(row.remaining),
+    })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Could not load time slots' });

@@ -1,109 +1,223 @@
 import { Redirect, router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ActionButton, AppScreen, Card, ChoiceButton, Colors, PageHeader, Pill, Row, SectionTitle, money } from '@/components/laundry-ui';
 import { useLaundry } from '@/context/laundry-context';
 import type { LaundryService } from '@/context/laundry-context';
 import { useAuth } from '@/context/auth-context';
+import { getApiErrorMessage } from '@/services/api-client';
+import {
+  createCustomerOrder,
+  getAvailableTimeSlots,
+  getBookingServices,
+} from '@/services/laundry-api';
+import type { AvailableTimeSlot, BookingService } from '@/services/laundry-api';
 
-const SERVICES: (LaundryService & { description: string })[] = [
-  { id: 'wash', name: 'Wash, Dry & Fold', rate: 35, unit: 'kg', description: 'Everyday clothes, towels and gym wear' },
-  { id: 'bedding', name: 'Bedding & Heavy Care', rate: 65, unit: 'kg', description: 'Comforters, duvets and blankets' },
-  { id: 'dry-clean', name: 'Premium Dry Clean', rate: 120, unit: 'item', description: 'Barong, suits, gowns and delicates' },
-  { id: 'ironing', name: 'Steam Ironing', rate: 25, unit: 'kg', description: 'Crisp press for uniforms and office wear' },
-];
+function formatTime(value: string) {
+  const [hourText, minute] = value.split(':');
+  const hour = Number(hourText);
+  return `${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`;
+}
 
-const ADDONS = [
-  { name: 'Downy Antibac', price: 20 },
-  { name: 'Color-safe bleach', price: 25 },
-  { name: 'Hypoallergenic soap', price: 30 },
-];
+function formatSlot(slot: AvailableTimeSlot) {
+  return `${formatTime(slot.startTime)} - ${formatTime(slot.endTime)}`;
+}
 
-const SLOTS = [
-  { time: '8:00 AM - 10:00 AM', left: 6 },
-  { time: '10:00 AM - 12:00 PM', left: 2 },
-  { time: '1:00 PM - 3:00 PM', left: 0 },
-  { time: '3:00 PM - 5:00 PM', left: 5 },
-];
+function formatDateValue(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatDateLabel(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  const today = new Date();
+  const tomorrow = new Date();
+  tomorrow.setDate(today.getDate() + 1);
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  if (date.toDateString() === tomorrow.toDateString()) return 'Tomorrow';
+  return date.toLocaleDateString('en', { weekday: 'short' });
+}
+
+function fetchBookingOptions() {
+  return Promise.all([getBookingServices(), getAvailableTimeSlots()]);
+}
 
 export default function BookingScreen() {
   const { createBooking } = useLaundry();
   const { user } = useAuth();
-  const [serviceId, setServiceId] = useState('wash');
+  const [services, setServices] = useState<BookingService[]>([]);
+  const [slots, setSlots] = useState<AvailableTimeSlot[]>([]);
+  const [serviceId, setServiceId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(7);
-  const [addons, setAddons] = useState<string[]>(['Downy Antibac']);
-  const [dateIndex, setDateIndex] = useState(0);
-  const [slotIndex, setSlotIndex] = useState(0);
+  const [requestedDate, setRequestedDate] = useState<string | null>(null);
+  const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
-  const service = SERVICES.find((item) => item.id === serviceId) ?? SERVICES[0];
-  const isWeightBased = service.unit === 'kg';
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+
+  const applyBookingOptions = useCallback((nextServices: BookingService[], nextSlots: AvailableTimeSlot[]) => {
+    setServices(nextServices);
+    setSlots(nextSlots);
+    const selectedService = nextServices[0];
+    setServiceId(selectedService?.id ?? null);
+    setQuantity(selectedService?.pricingType === 'per_item' ? 2 : 7);
+    setRequestedDate(null);
+    setSelectedSlotId(null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchBookingOptions()
+      .then(([nextServices, nextSlots]) => {
+        if (active) applyBookingOptions(nextServices, nextSlots);
+      })
+      .catch((error: unknown) => {
+        if (active) setLoadError(getApiErrorMessage(error));
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyBookingOptions]);
+
+  const service = services.find((item) => item.id === serviceId);
+  const isWeightBased = service?.pricingType === 'per_kilo';
   const increment = isWeightBased ? 0.5 : 1;
   const minimum = isWeightBased ? 5 : 1;
-  const addonTotal = ADDONS.filter((item) => addons.includes(item.name)).reduce((total, item) => total + item.price, 0);
-  const serviceTotal = quantity * service.rate;
-  const dates = useMemo(() => {
-    const today = new Date();
-    return [0, 1, 2].map((offset) => {
-      const date = new Date(today);
-      date.setDate(today.getDate() + offset);
-      return {
-        label: offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : date.toLocaleDateString('en', { weekday: 'short' }),
-        value: date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }),
-        weekday: date.getDay(),
-      };
-    });
-  }, []);
-  const discountRate = service.id === 'wash' && [1, 3].includes(dates[dateIndex].weekday) ? 0.1 : 0;
-  const discount = useMemo(() => serviceTotal * discountRate, [discountRate, serviceTotal]);
-  const total = serviceTotal + addonTotal - discount;
+  const serviceTotal = service ? quantity * service.price : 0;
+  const availableDates = useMemo(
+    () => [...new Set(slots.map((slot) => slot.date))].slice(0, 3),
+    [slots],
+  );
+  const selectedDate = requestedDate && availableDates.includes(requestedDate)
+    ? requestedDate
+    : availableDates[0] ?? null;
+  const dateSlots = selectedDate ? slots.filter((slot) => slot.date === selectedDate) : [];
+  const selectedSlot = dateSlots.find((slot) => slot.id === selectedSlotId) ?? dateSlots[0] ?? null;
+
   if (user && user.role !== 'client') {
     return <Redirect href={user.role === 'admin' ? '/admin' : '/staff'} />;
   }
 
-  const changeService = (next: LaundryService) => {
+  const changeService = (next: BookingService) => {
     setServiceId(next.id);
-    setQuantity(next.unit === 'kg' ? 7 : 2);
+    setQuantity(next.pricingType === 'per_kilo' ? 7 : 2);
   };
 
   const changeQuantity = (delta: number) => {
     setQuantity((current) => Math.max(minimum, Number((current + delta).toFixed(1))));
   };
 
-  const confirmBooking = () => {
-    createBooking({
-      service: { id: service.id, name: service.name, rate: service.rate, unit: service.unit },
-      quantity,
-      addons,
-      addonTotal,
-      discountRate,
-      date: dates[dateIndex].value,
-      slot: SLOTS[slotIndex].time,
-      notes: notes.trim(),
-    });
-    router.navigate('/orders');
+  const retryLoadingOptions = async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [nextServices, nextSlots] = await fetchBookingOptions();
+      applyBookingOptions(nextServices, nextSlots);
+    } catch (error) {
+      setLoadError(getApiErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  const confirmBooking = async () => {
+    if (!service || !selectedSlot || submittingRef.current) return;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const result = await createCustomerOrder({
+        serviceId: service.id,
+        slotId: selectedSlot.id,
+        quantity,
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      });
+      const laundryService: LaundryService = {
+        id: service.id,
+        name: service.name,
+        rate: service.price,
+        unit: service.pricingType === 'per_kilo' ? 'kg' : 'item',
+      };
+      createBooking({
+        reference: result.orderNo,
+        service: laundryService,
+        quantity: result.quantity,
+        addons: [],
+        addonTotal: 0,
+        discountRate: 0,
+        date: formatDateValue(selectedSlot.date),
+        slot: formatSlot(selectedSlot),
+        notes: result.notes ?? '',
+      });
+      router.navigate('/orders');
+    } catch (error) {
+      setSubmissionError(getApiErrorMessage(error));
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <AppScreen>
+        <PageHeader eyebrow="LabadaHub" title="Book a wash" detail="Impalambong Main Branch · Open today until 7:00 PM" />
+        <Card style={styles.stateCard}>
+          <ActivityIndicator color={Colors.primary} />
+          <Text style={styles.description}>Loading services and available times...</Text>
+        </Card>
+      </AppScreen>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppScreen>
+        <PageHeader eyebrow="LabadaHub" title="Book a wash" detail="Impalambong Main Branch · Open today until 7:00 PM" />
+        <Card style={styles.stateCard}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{loadError}</Text>
+          <ActionButton onPress={() => void retryLoadingOptions()}>Try again</ActionButton>
+        </Card>
+      </AppScreen>
+    );
+  }
+
+  if (!service) {
+    return (
+      <AppScreen>
+        <PageHeader eyebrow="LabadaHub" title="Book a wash" detail="Impalambong Main Branch · Open today until 7:00 PM" />
+        <Card style={styles.stateCard}>
+          <Text style={styles.serviceName}>No active services are available right now.</Text>
+        </Card>
+      </AppScreen>
+    );
+  }
 
   return (
     <AppScreen>
       <PageHeader eyebrow="LabadaHub" title="Book a wash" detail="Impalambong Main Branch · Open today until 7:00 PM" />
 
-      <View style={styles.promo}>
-        <Pill tone="green">THIS WEEK</Pill>
-        <Text style={styles.promoTitle}>10% off Wash-Dry-Fold</Text>
-        <Text style={styles.promoText}>Drop off on Mondays or Wednesdays and enjoy a fresh start for less.</Text>
-      </View>
-
       <Card>
         <SectionTitle title="Choose a service" detail="Clear, per-kilo and per-item pricing" />
         <View style={styles.list}>
-          {SERVICES.map((item) => (
+          {services.map((item) => (
             <ChoiceButton key={item.id} selected={service.id === item.id} onPress={() => changeService(item)}>
               <Row style={styles.serviceTop}>
                 <Text style={styles.serviceName}>{item.name}</Text>
-                <Text style={styles.rate}>{money(item.rate)}<Text style={styles.perUnit}> / {item.unit}</Text></Text>
+                <Text style={styles.rate}>{money(item.price)}<Text style={styles.perUnit}> / {item.pricingType === 'per_kilo' ? 'kg' : 'item'}</Text></Text>
               </Row>
-              <Text style={styles.description}>{item.description}</Text>
+              {item.description ? <Text style={styles.description}>{item.description}</Text> : null}
             </ChoiceButton>
           ))}
         </View>
@@ -131,60 +245,38 @@ export default function BookingScreen() {
             <Text style={[styles.stepText, styles.stepTextActive]}>+</Text>
           </Pressable>
         </View>
-        <Text style={styles.subheading}>Add-ons</Text>
-        <View style={styles.wrapRow}>
-          {ADDONS.map((addon) => {
-            const active = addons.includes(addon.name);
-            return (
-              <Pressable
-                key={addon.name}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => setAddons((current) => active ? current.filter((name) => name !== addon.name) : [...current, addon.name])}
-                style={[styles.addon, active && styles.addonActive]}>
-                <Text style={[styles.addonText, active && styles.addonTextActive]}>
-                  {active ? '✓ ' : '+ '}{addon.name} · ₱{addon.price}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
       </Card>
 
       <Card>
         <SectionTitle title="Drop-off schedule" detail="Choose a date and an available intake window" />
-        <Text style={styles.promoHint}>
-          {discountRate > 0 ? '10% Wash-Dry-Fold discount applied for Monday / Wednesday.' : 'Book Wash-Dry-Fold on Monday or Wednesday for 10% off.'}
-        </Text>
         <View style={styles.wrapRow}>
-          {dates.map((date, index) => (
-            <ChoiceButton key={date.value} selected={dateIndex === index} onPress={() => setDateIndex(index)}>
-              <Text style={[styles.dateLabel, dateIndex === index && styles.selectedText]}>{date.label}</Text>
-              <Text style={styles.dateValue}>{date.value}</Text>
+          {availableDates.map((date) => (
+            <ChoiceButton
+              key={date}
+              selected={selectedDate === date}
+              onPress={() => { setRequestedDate(date); setSelectedSlotId(null); }}>
+              <Text style={[styles.dateLabel, selectedDate === date && styles.selectedText]}>{formatDateLabel(date)}</Text>
+              <Text style={styles.dateValue}>{formatDateValue(date)}</Text>
             </ChoiceButton>
           ))}
         </View>
         <View style={styles.list}>
-          {SLOTS.map((slot, index) => {
-            const full = slot.left === 0;
-            return (
-              <ChoiceButton
-                key={slot.time}
-                selected={slotIndex === index}
-                disabled={full}
-                onPress={() => setSlotIndex(index)}>
-                <Row style={styles.slotRow}>
-                  <View style={styles.slotText}>
-                    <Text style={styles.serviceName}>{slot.time}</Text>
-                    <Text style={styles.description}>{full ? 'Fully booked' : `${slot.left} spaces remaining`}</Text>
-                  </View>
-                  <Pill tone={full ? 'red' : slot.left < 3 ? 'amber' : 'green'}>
-                    {full ? 'FULL' : `${slot.left} LEFT`}
-                  </Pill>
-                </Row>
-              </ChoiceButton>
-            );
-          })}
+          {dateSlots.length ? dateSlots.map((slot) => (
+            <ChoiceButton
+              key={slot.id}
+              selected={selectedSlot?.id === slot.id}
+              onPress={() => setSelectedSlotId(slot.id)}>
+              <Row style={styles.slotRow}>
+                <View style={styles.slotText}>
+                  <Text style={styles.serviceName}>{formatSlot(slot)}</Text>
+                  <Text style={styles.description}>{slot.remaining} spaces remaining</Text>
+                </View>
+                <Pill tone={slot.remaining < 3 ? 'amber' : 'green'}>{slot.remaining} LEFT</Pill>
+              </Row>
+            </ChoiceButton>
+          )) : (
+            <Text style={styles.description}>No available time slots for this date.</Text>
+          )}
         </View>
       </Card>
 
@@ -193,6 +285,7 @@ export default function BookingScreen() {
         <TextInput
           accessibilityLabel="Special wash notes"
           multiline
+          maxLength={255}
           numberOfLines={3}
           value={notes}
           onChangeText={setNotes}
@@ -206,39 +299,27 @@ export default function BookingScreen() {
       <Card>
         <Row style={styles.summaryHead}>
           <Text style={styles.summaryTitle}>Estimated total</Text>
-          <Pill tone="neutral">Pay at branch</Pill>
+          <Pill tone="neutral">Payment not recorded</Pill>
         </Row>
         <View style={styles.totalLine}>
-          <Text style={styles.description}>{service.name} · {quantity.toFixed(1)} {service.unit} × ₱{service.rate}</Text>
+          <Text style={styles.description}>{service.name} · {quantity.toFixed(isWeightBased ? 1 : 0)} {isWeightBased ? 'kg' : 'items'} × ₱{service.price}</Text>
           <Text style={styles.summaryAmount}>{money(serviceTotal)}</Text>
         </View>
-        {addonTotal > 0 ? (
-          <View style={styles.totalLine}>
-            <Text style={styles.description}>Selected add-ons</Text>
-            <Text style={styles.summaryAmount}>{money(addonTotal)}</Text>
-          </View>
-        ) : null}
-        {discount > 0 ? (
-          <View style={styles.totalLine}>
-            <Text style={styles.description}>Wash-Dry-Fold promo (10% off)</Text>
-            <Text style={styles.discountAmount}>−{money(discount)}</Text>
-          </View>
-        ) : null}
-        <View style={styles.totalLine}>
-          <Text style={styles.totalLabel}>Estimated payable</Text>
-          <Text style={styles.totalValue}>{money(total)}</Text>
-        </View>
-        <Text style={styles.disclaimer}>Your final amount may change after the team verifies the load at intake.</Text>
-        <ActionButton onPress={confirmBooking}>Confirm booking</ActionButton>
+        <Text style={styles.disclaimer}>The final service total is calculated when you submit. Add-ons, discounts, and payments are not saved.</Text>
+        {submissionError ? <Text accessibilityRole="alert" style={styles.errorText}>{submissionError}</Text> : null}
+        <ActionButton
+          disabled={isSubmitting || !selectedSlot}
+          onPress={() => void confirmBooking()}>
+          {isSubmitting ? 'Submitting booking...' : 'Confirm booking'}
+        </ActionButton>
       </Card>
     </AppScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  promo: { backgroundColor: Colors.primaryDark, borderRadius: 18, padding: 18, gap: 8 },
-  promoTitle: { color: Colors.white, fontSize: 20, fontWeight: '800' },
-  promoText: { color: '#d9effa', fontSize: 12, lineHeight: 18 },
+  stateCard: { alignItems: 'center', gap: 12 },
+  errorText: { color: Colors.red, fontSize: 12, lineHeight: 18 },
   list: { gap: 8 },
   serviceTop: { justifyContent: 'space-between', alignItems: 'flex-start' },
   serviceName: { flex: 1, color: Colors.ink, fontSize: 13, fontWeight: '700' },
@@ -253,12 +334,7 @@ const styles = StyleSheet.create({
   quantityValue: { alignItems: 'center', gap: 1 },
   quantity: { color: Colors.primaryDark, fontSize: 34, fontWeight: '800' },
   unitLabel: { color: Colors.muted, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 },
-  subheading: { color: Colors.ink, fontSize: 12, fontWeight: '700', marginTop: 2 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  addon: { borderWidth: 1, borderColor: Colors.border, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 9 },
-  addonActive: { borderColor: Colors.primary, backgroundColor: Colors.paleBlue },
-  addonText: { color: Colors.muted, fontSize: 10, fontWeight: '600' },
-  addonTextActive: { color: Colors.primaryDark },
   dateLabel: { color: Colors.muted, fontSize: 10, fontWeight: '600' },
   dateValue: { color: Colors.ink, fontSize: 12, fontWeight: '700', marginTop: 4 },
   selectedText: { color: Colors.primary },
@@ -269,9 +345,5 @@ const styles = StyleSheet.create({
   summaryTitle: { color: Colors.ink, fontSize: 17, fontWeight: '800' },
   totalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   summaryAmount: { color: Colors.ink, fontSize: 12, fontWeight: '700' },
-  totalLabel: { color: Colors.ink, fontSize: 13, fontWeight: '700' },
-  totalValue: { color: Colors.primary, fontSize: 20, fontWeight: '800' },
   disclaimer: { color: Colors.muted, fontSize: 10, lineHeight: 15 },
-  promoHint: { color: Colors.green, fontSize: 10, lineHeight: 15 },
-  discountAmount: { color: Colors.green, fontSize: 12, fontWeight: '700' },
 });

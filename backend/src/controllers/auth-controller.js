@@ -9,6 +9,11 @@ const {
   formatVerificationCode,
   verificationCodeDigest,
 } = require('../utils/verification-code');
+const {
+  STAFF_INVITATION_TTL_DAYS,
+  generateStaffInvitationCode,
+  staffInvitationDigest,
+} = require('../services/staff-invitation-security');
 
 const JWT_LIFETIME = '8h';
 const FIRST_ADMIN_CODE_TTL_MINUTES = 15;
@@ -46,10 +51,6 @@ function issueToken(user) {
   );
 
   return { token, user: publicUser(user) };
-}
-
-function invitationDigest(code) {
-  return crypto.createHash('sha256').update(code.trim().toUpperCase(), 'utf8').digest('hex');
 }
 
 async function lockFirstAdminBootstrapState(connection) {
@@ -137,7 +138,7 @@ async function register(req, res, next) {
            AND revoked_at IS NULL
            AND expires_at > CURRENT_TIMESTAMP
          FOR UPDATE`,
-        [invitationDigest(code)],
+        [staffInvitationDigest(code)],
       );
       invitation = invitations[0];
       if (
@@ -468,20 +469,20 @@ async function login(req, res, next) {
 }
 
 async function createStaffInvitation(req, res, next) {
-  const code = `STAFF-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+  const code = generateStaffInvitationCode();
 
   try {
     const [result] = await db.query(
       `INSERT INTO staff_invitations
          (code_hash, invited_email, role, created_by, expires_at)
-       VALUES (?, NULL, 'staff', ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 7 DAY))`,
-      [invitationDigest(code), req.user.id],
+       VALUES (?, NULL, 'staff', ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${STAFF_INVITATION_TTL_DAYS} DAY))`,
+      [staffInvitationDigest(code), req.user.id],
     );
     return res.status(201).json({
       id: result.insertId,
       code,
       role: 'staff',
-      expires_in_days: 7,
+      expires_in_days: STAFF_INVITATION_TTL_DAYS,
     });
   } catch (error) {
     return next(error);

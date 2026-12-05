@@ -1,4 +1,4 @@
-module.exports = (error, _req, res, next) => {
+module.exports = (error, req, res, next) => {
   if (res.headersSent) {
     return next(error);
   }
@@ -22,6 +22,12 @@ module.exports = (error, _req, res, next) => {
   }
 
   if (error.code === 'CORS_ORIGIN_DENIED') {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('CORS origin rejected.', {
+        origin: req.get('Origin') || null,
+        path: req.path,
+      });
+    }
     return res.status(403).json({
       error: {
         code: error.code,

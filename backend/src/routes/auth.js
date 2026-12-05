@@ -5,6 +5,7 @@ const { rateLimit } = require('express-rate-limit');
 const authController = require('../controllers/auth-controller');
 const adminApplicationController = require('../controllers/admin-application-controller');
 const adminApplicationApprovalController = require('../controllers/admin-application-approval-controller');
+const adminProvisioningController = require('../controllers/admin-provisioning-controller');
 const { authenticate, authorize } = require('../middleware/auth');
 const {
   ADMIN_APPLICATIONS_ROUTE,
@@ -65,6 +66,7 @@ const applicationRequestLimiter = createRequestLimiter(20);
 const applicationDecisionLimiter = createRequestLimiter(20);
 const applicationResendLimiter = createRequestLimiter(10);
 const applicationVerificationLimiter = createRequestLimiter(20);
+const adminProvisioningAuthorizationLimiter = createRequestLimiter(5);
 const applicationApprovalResendLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -198,6 +200,29 @@ router.post(
   firstAdminCompletionRules,
   validateRequest,
   authController.completeFirstAdminBootstrap,
+);
+
+router.post(
+  '/admin-provisioning/authorize',
+  authenticate,
+  authorize('admin'),
+  adminProvisioningAuthorizationLimiter,
+  requireObjectBody,
+  body('targetEmail')
+    .isString().withMessage('targetEmail is required')
+    .bail()
+    .trim()
+    .toLowerCase()
+    .isEmail().withMessage('A valid provisioning target is required')
+    .isLength({ max: 100 }),
+  body('currentPassword')
+    .isString().withMessage('currentPassword is required')
+    .bail()
+    .notEmpty().withMessage('currentPassword is required')
+    .custom((value) => Buffer.byteLength(value, 'utf8') <= 72)
+    .withMessage('currentPassword is invalid'),
+  validateRequest,
+  adminProvisioningController.authorizeProvisioning,
 );
 
 router.post(

@@ -108,7 +108,7 @@ export function AuthScreen() {
         setAdminApplicationSubmitted(true);
         setPassword('');
         setConfirmPassword('');
-        setStatus('If eligible, your application has been sent for review. We will email you if it is approved.');
+        setStatus('If eligible, your application has been submitted for approval. We will email you if it is approved.');
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Authentication failed. Please try again.');
@@ -194,7 +194,7 @@ export function AuthScreen() {
                   ))}
                 </View>
                 {mode === 'signup' ? (
-                  <Text style={styles.portalNote}>Staff invitations are managed in the Admin screen. Admin applications are reviewed by the authorized approver.</Text>
+                  <Text style={styles.portalNote}>Staff invitations are managed in the Admin screen. Admin applications are decided by the authorized approver.</Text>
                 ) : null}
               </>
             ) : (
@@ -294,8 +294,14 @@ export function AuthScreen() {
                 ) : null}
 
                 {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-                {status ? <Text accessibilityRole="status" style={styles.applicationStatus}>{status}</Text> : null}
-
+{status ? (
+  <Text
+    accessibilityLiveRegion="polite"
+    style={styles.applicationStatus}
+  >
+    {status}
+  </Text>
+) : null}
                 <Pressable
                   accessibilityRole="button"
                   onPress={submit}

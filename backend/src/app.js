@@ -10,6 +10,10 @@ const {
 } = require('./routes/admin-application-paths');
 const authRoutes = require('./routes/auth');
 const healthRoutes = require('./routes/health');
+const servicesRoutes = require('./routes/services');
+const ordersRoutes = require('./routes/orders');
+const staffApplicationRoutes = require('./routes/staff-application-routes');
+const approvalDashboardRoutes = require('./routes/approval-dashboard-routes');
 const notFound = require('./middleware/not-found');
 const errorHandler = require('./middleware/error-handler');
 
@@ -39,6 +43,10 @@ app.use(cors((req, callback) => {
 }));
 app.use(express.json({ limit: '1mb' }));
 
+app.use(staffApplicationRoutes);
+app.use(approvalDashboardRoutes);
+app.use(`${API_VERSION_PREFIX}/services`, servicesRoutes);
+app.use(`${API_VERSION_PREFIX}/orders`, ordersRoutes);
 app.use(`${API_VERSION_PREFIX}${AUTH_ROUTE_PREFIX}`, authRoutes);
 app.use(API_VERSION_PREFIX, healthRoutes);
 app.use(notFound);

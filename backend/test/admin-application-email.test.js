@@ -11,6 +11,8 @@ process.env.GOOGLE_OAUTH_CLIENT_ID = 'test-client-id.apps.googleusercontent.com'
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = 'test-client-secret';
 process.env.GOOGLE_OAUTH_REDIRECT_URI =
   'https://api.example.test/api/v1/auth/admin-applications/oauth/callback';
+process.env.APPROVAL_DASHBOARD_OAUTH_REDIRECT_URI =
+  'https://api.example.test/approval/oauth/callback';
 process.env.ADMIN_APPLICATION_SECURITY_SECRET = crypto.randomBytes(32).toString('hex');
 process.env.SMTP_HOST = 'smtp.example.test';
 process.env.SMTP_USER = 'smtp-user-placeholder';
@@ -25,6 +27,8 @@ const {
 const originalCreateTransport = nodemailer.createTransport;
 let sentMessages = [];
 let sendFailure;
+let acceptedRecipients;
+let messageId;
 let server;
 let baseUrl;
 
@@ -49,6 +53,8 @@ before(async () => {
 beforeEach(() => {
   sentMessages = [];
   sendFailure = null;
+  acceptedRecipients = null;
+  messageId = '<mock-message-id@example.test>';
   nodemailer.createTransport = () => ({
     async sendMail(message) {
       sentMessages.push(message);
@@ -56,8 +62,8 @@ beforeEach(() => {
         throw sendFailure;
       }
       return {
-        messageId: '<mock-message-id@example.test>',
-        accepted: [message.to],
+        messageId,
+        accepted: acceptedRecipients || [message.to],
         rejected: [],
       };
     },
@@ -87,8 +93,10 @@ test('builds exactly two signed HTTPS approval actions and logs SMTP acceptance'
 
   assert.equal(sentMessages.length, 1);
   assert.equal(message.to, 'labadahub7@gmail.com');
+  assert.equal(message.subject, 'LabadaHub Admin application requires approval');
   assert.doesNotMatch(message.text, /AMP-enabled|cannot securely submit/i);
   assert.doesNotMatch(message.html, /AMP-enabled|cannot securely submit|amp4email/i);
+  assert.doesNotMatch(message.subject, /review/i);
   assert.equal(actionUrls.length, 2);
   assert.match(message.html, />APPROVE<\/a>/);
   assert.match(message.html, />DECLINE<\/a>/);
@@ -113,9 +121,42 @@ test('builds exactly two signed HTTPS approval actions and logs SMTP acceptance'
   const logText = JSON.stringify(infoLogs);
   assert.match(logText, /accepted by SMTP/);
   assert.match(logText, /delivery is unconfirmed/);
-  assert.match(logText, /labadahub7@gmail\.com/);
+  assert.match(logText, /redacted/);
+  assert.doesNotMatch(logText, /labadahub7@gmail\.com/);
   assert.match(logText, /mock-message-id@example\.test/);
   assert.doesNotMatch(logText, /\bdelivered\b/i);
+});
+
+test('dashboard notification contains no decision links or approval tokens', async () => {
+  const approvalToken = crypto.randomBytes(32).toString('hex');
+  await emailService.sendAdminApplicationDashboardNotification({
+    id: 21,
+    fullName: 'Applicant Example',
+    email: 'applicant@example.com',
+  });
+
+  const message = sentMessages[0];
+  assert.equal(sentMessages.length, 1);
+  assert.equal(message.to, 'labadahub7@gmail.com');
+  assert.match(message.text, /https:\/\/api\.example\.test\/approval/);
+  assert.match(message.html, /Open the LabadaHub Approval Dashboard/);
+  assert.doesNotMatch(message.text, /APPROVE:|DECLINE:|token|signature/i);
+  assert.doesNotMatch(message.html, /APPROVE|DECLINE|token|signature/i);
+  assert.equal(message.text.includes(approvalToken), false);
+});
+
+test('Staff notification links to the dashboard without issuing an invitation', async () => {
+  await emailService.sendStaffApplicationNotification({
+    id: 22,
+    fullName: 'Staff Applicant',
+    email: 'staff@example.com',
+    requestedRole: 'staff',
+  });
+
+  const message = sentMessages[0];
+  assert.equal(message.to, 'labadahub7@gmail.com');
+  assert.match(message.text, /https:\/\/api\.example\.test\/approval/);
+  assert.doesNotMatch(message.text + message.html, /APPROVE|DECLINE|invitation code|password/i);
 });
 
 test('generated HTTPS action URL reaches the mounted scanner-safe page route', async () => {
@@ -164,6 +205,7 @@ test('logs sanitized SMTP failure details and rethrows the original error', asyn
   assert.match(logText, /EAUTH/);
   assert.match(logText, /AUTH PLAIN/);
   assert.match(logText, /535/);
+  assert.doesNotMatch(logText, /labadahub7@gmail\.com/);
   for (const secret of secrets) {
     assert.equal(logText.includes(secret), false);
   }
@@ -181,6 +223,49 @@ test('sends the verification code to the applicant with its expiry notice', asyn
   assert.equal(sentMessages[0].to, 'applicant@example.com');
   assert.match(sentMessages[0].text, new RegExp(code));
   assert.match(sentMessages[0].text, /expires in 15 minutes/);
+});
+
+test('sends an Admin rejection template to the applicant without approval or verification data', async () => {
+  messageId = '<applicant@example.com>';
+  const infoLogs = await withCapturedConsole('info', async () => {
+    await emailService.sendAdminApplicationRejection('applicant@example.com');
+  });
+
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].to, 'applicant@example.com');
+  assert.equal(sentMessages[0].subject, 'LabadaHub Admin application update');
+  assert.equal(sentMessages[0].text, 'Your LabadaHub Admin application was not approved.');
+  assert.equal(sentMessages[0].html, '<p>Your LabadaHub Admin application was not approved.</p>');
+  assert.doesNotMatch(
+    sentMessages[0].text + sentMessages[0].html,
+    /verification code|APPROVE:|DECLINE:|token=/i,
+  );
+
+  const logText = JSON.stringify(infoLogs);
+  assert.doesNotMatch(logText, /applicant@example\.com/);
+  assert.match(logText, /messageId.*unavailable/);
+  assert.match(logText, /recipient.*redacted/);
+});
+
+test('treats SMTP success without recipient acceptance as a failed send', async () => {
+  acceptedRecipients = ['different-recipient@example.test'];
+  const errorLogs = await withCapturedConsole('error', async () => {
+    await assert.rejects(
+      emailService.sendAdminApplicationVerification(
+        'applicant@example.com',
+        'AB12-CD34-EF56',
+        15,
+      ),
+      (error) => error.code === 'SMTP_RECIPIENT_NOT_ACCEPTED',
+    );
+  });
+
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].to, 'applicant@example.com');
+  const logText = JSON.stringify(errorLogs);
+  assert.match(logText, /SMTP_RECIPIENT_NOT_ACCEPTED/);
+  assert.match(logText, /recipient.*redacted/);
+  assert.doesNotMatch(logText, /applicant@example\.com|different-recipient@example\.test/);
 });
 
 const ADMIN_APPLICATION_ACTION_ROUTE_PATH =

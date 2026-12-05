@@ -78,7 +78,7 @@ function parseApprovalSecuritySecret(value) {
   return value;
 }
 
-function parseGoogleOAuthRedirectUri(value) {
+function parseGoogleOAuthRedirectUri(value, name = 'GOOGLE_OAUTH_REDIRECT_URI') {
   if (value === undefined || value === '') {
     return '';
   }
@@ -86,10 +86,10 @@ function parseGoogleOAuthRedirectUri(value) {
   try {
     url = new URL(value);
   } catch {
-    throw new Error('GOOGLE_OAUTH_REDIRECT_URI must be an absolute HTTPS URL.');
+    throw new Error(`${name} must be an absolute HTTPS URL.`);
   }
   if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password) {
-    throw new Error('GOOGLE_OAUTH_REDIRECT_URI must be HTTPS without credentials, a query, or a fragment.');
+    throw new Error(`${name} must be HTTPS without credentials, a query, or a fragment.`);
   }
   return url.href;
 }
@@ -104,11 +104,24 @@ const publicApiBaseUrl = parsePublicApiBaseUrl(process.env.PUBLIC_API_BASE_URL);
 const googleOAuthClientId = (process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
 const googleOAuthClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET || '';
 const googleOAuthRedirectUri = parseGoogleOAuthRedirectUri(process.env.GOOGLE_OAUTH_REDIRECT_URI);
+const approvalDashboardOAuthRedirectUri = parseGoogleOAuthRedirectUri(
+  process.env.APPROVAL_DASHBOARD_OAUTH_REDIRECT_URI,
+  'APPROVAL_DASHBOARD_OAUTH_REDIRECT_URI',
+);
 const adminApplicationSecuritySecret = parseApprovalSecuritySecret(
   process.env.ADMIN_APPLICATION_SECURITY_SECRET,
 );
+const adminApplicationEmailMode = (process.env.ADMIN_APPLICATION_EMAIL_MODE || 'option1')
+  .trim()
+  .toLowerCase();
+if (!['option1', 'dashboard'].includes(adminApplicationEmailMode)) {
+  throw new Error('ADMIN_APPLICATION_EMAIL_MODE must be option1 or dashboard.');
+}
 const expectedGoogleOAuthRedirectUri = publicApiBaseUrl
   ? `${getApiBaseUrl(publicApiBaseUrl)}${AUTH_ROUTE_PREFIX}${ADMIN_APPLICATION_OAUTH_CALLBACK_ROUTE}`
+  : '';
+const expectedApprovalDashboardOAuthRedirectUri = publicApiBaseUrl
+  ? `${new URL(publicApiBaseUrl).origin}/approval/oauth/callback`
   : '';
 if (
   googleOAuthRedirectUri &&
@@ -116,6 +129,13 @@ if (
   googleOAuthRedirectUri !== expectedGoogleOAuthRedirectUri
 ) {
   throw new Error('GOOGLE_OAUTH_REDIRECT_URI must match the configured public API callback URL.');
+}
+if (
+  approvalDashboardOAuthRedirectUri &&
+  expectedApprovalDashboardOAuthRedirectUri &&
+  approvalDashboardOAuthRedirectUri !== expectedApprovalDashboardOAuthRedirectUri
+) {
+  throw new Error('APPROVAL_DASHBOARD_OAUTH_REDIRECT_URI must match the configured dashboard callback URL.');
 }
 
 module.exports = {
@@ -126,12 +146,21 @@ module.exports = {
   googleOAuthClientId,
   googleOAuthClientSecret,
   googleOAuthRedirectUri,
+  approvalDashboardOAuthRedirectUri,
   adminApplicationSecuritySecret,
+  adminApplicationEmailMode,
   adminApplicationApprovalConfigured: Boolean(
     publicApiBaseUrl &&
     googleOAuthClientId &&
     googleOAuthClientSecret &&
     googleOAuthRedirectUri &&
+    adminApplicationSecuritySecret,
+  ),
+  approvalDashboardConfigured: Boolean(
+    publicApiBaseUrl &&
+    googleOAuthClientId &&
+    googleOAuthClientSecret &&
+    approvalDashboardOAuthRedirectUri &&
     adminApplicationSecuritySecret,
   ),
   database: {

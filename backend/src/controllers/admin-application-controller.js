@@ -4,6 +4,8 @@ const db = require('../config/db');
 const {
   adminApplicationApproverEmail,
   adminApplicationApprovalConfigured,
+  approvalDashboardConfigured,
+  adminApplicationEmailMode,
 } = require('../config/env');
 const emailService = require('../services/email-service');
 const {
@@ -16,16 +18,18 @@ const {
   verificationCodeDigest,
 } = require('../utils/verification-code');
 const {
+  VERIFICATION_CODE_TTL_MINUTES,
+  decideAdminApplicationByApprovalTokenHash,
+} = require('../services/admin-application-decision-service');
+const {
   approvalTokenDigest,
 } = require('../services/admin-application-approval-security');
 
 const APPROVAL_TOKEN_TTL_HOURS = 48;
-const VERIFICATION_CODE_TTL_MINUTES = 15;
-const VERIFICATION_DEADLINE_HOURS = 24;
 const VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
 const MAX_VERIFICATION_ATTEMPTS = 5;
 const MAX_VERIFICATION_RESENDS = 3;
-const SUBMISSION_RESPONSE = 'If eligible, the Admin application has been submitted for review.';
+const SUBMISSION_RESPONSE = 'If eligible, the Admin application has been submitted for approval.';
 const RESEND_RESPONSE = 'If an approved application is eligible, a verification code will be sent.';
 const INVALID_CODE_RESPONSE = 'The verification code is invalid or expired.';
 
@@ -41,6 +45,16 @@ function generateApprovalToken() {
   return crypto.randomBytes(32).toString('hex').toUpperCase();
 }
 
+function sendAdminApplicationApprovalNotification(application, approvalToken) {
+  if (adminApplicationEmailMode === 'dashboard') {
+    if (!approvalDashboardConfigured) {
+      throw new Error('Admin application dashboard email is not configured.');
+    }
+    return emailService.sendAdminApplicationDashboardNotification(application);
+  }
+  return emailService.sendAdminApplicationApprovalRequest(application, approvalToken);
+}
+
 function isTrue(value) {
   return Number(value) === 1;
 }
@@ -52,8 +66,10 @@ async function requestAdminApplication(req, res, next) {
     return res.status(202).json({ message: SUBMISSION_RESPONSE });
   }
   const passwordHash = await bcrypt.hash(req.body.password, 10);
-  const approvalToken = generateApprovalToken();
-  const approvalTokenHash = approvalTokenDigest(approvalToken);
+  const approvalToken = adminApplicationEmailMode === 'option1'
+    ? generateApprovalToken()
+    : null;
+  const approvalTokenHash = approvalToken ? approvalTokenDigest(approvalToken) : null;
   let connection;
   let transactionStarted = false;
   let applicationId;
@@ -127,7 +143,9 @@ async function requestAdminApplication(req, res, next) {
       `INSERT INTO admin_applications
          (full_name, email, password_hash, status, approval_token_hash, approval_expires_at)
        VALUES (?, ?, ?, 'pending_approval', ?,
-               DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${APPROVAL_TOKEN_TTL_HOURS} HOUR))`,
+               ${approvalTokenHash
+    ? `DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${APPROVAL_TOKEN_TTL_HOURS} HOUR)`
+    : 'NULL'})`,
       [fullName, email, passwordHash, approvalTokenHash],
     );
     applicationId = insertResult.insertId;
@@ -135,19 +153,25 @@ async function requestAdminApplication(req, res, next) {
     transactionStarted = false;
 
     try {
-      await emailService.sendAdminApplicationApprovalRequest(
+      await sendAdminApplicationApprovalNotification(
         { id: applicationId, fullName, email },
         approvalToken,
       );
     } catch {
+      const failurePredicate = approvalTokenHash
+        ? 'approval_token_hash = ?'
+        : 'approval_token_hash IS NULL';
+      const failureValues = approvalTokenHash
+        ? [applicationId, approvalTokenHash]
+        : [applicationId];
       const [failureResult] = await db.query(
         `UPDATE admin_applications
          SET status = 'email_failed',
              password_hash = NULL,
              approval_token_hash = NULL,
              approval_expires_at = NULL
-         WHERE id = ? AND approval_token_hash = ? AND status = 'pending_approval'`,
-        [applicationId, approvalTokenHash],
+         WHERE id = ? AND ${failurePredicate} AND status = 'pending_approval'`,
+        failureValues,
       );
       if (failureResult.affectedRows !== 1) {
         const failure = new Error('Failed Admin application could not be invalidated.');
@@ -178,13 +202,18 @@ async function requestAdminApplication(req, res, next) {
 }
 
 async function resendAdminApplicationApproval(req, res, next) {
-  if (!adminApplicationApprovalConfigured) {
+  const approvalEmailConfigured = adminApplicationEmailMode === 'dashboard'
+    ? approvalDashboardConfigured
+    : adminApplicationApprovalConfigured;
+  if (!approvalEmailConfigured) {
     return res.status(503).json({
       message: 'Admin application approval email is not configured.',
     });
   }
-  const approvalToken = generateApprovalToken();
-  const approvalTokenHash = approvalTokenDigest(approvalToken);
+  const approvalToken = adminApplicationEmailMode === 'option1'
+    ? generateApprovalToken()
+    : null;
+  const approvalTokenHash = approvalToken ? approvalTokenDigest(approvalToken) : null;
   let connection;
   let transactionStarted = false;
   let application;
@@ -213,25 +242,27 @@ async function resendAdminApplicationApproval(req, res, next) {
       return res.status(409).json({ message: 'Only pending approval applications can be resent.' });
     }
 
-    const [updateResult] = await connection.query(
-      `UPDATE admin_applications
-       SET approval_token_hash = ?,
-           approval_expires_at =
-             DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${APPROVAL_TOKEN_TTL_HOURS} HOUR)
-       WHERE id = ? AND status = 'pending_approval'`,
-      [approvalTokenHash, application.id],
-    );
-    if (updateResult.affectedRows !== 1) {
-      await connection.rollback();
-      transactionStarted = false;
-      return res.status(409).json({ message: 'Only pending approval applications can be resent.' });
+    if (approvalTokenHash) {
+      const [updateResult] = await connection.query(
+        `UPDATE admin_applications
+         SET approval_token_hash = ?,
+             approval_expires_at =
+               DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${APPROVAL_TOKEN_TTL_HOURS} HOUR)
+         WHERE id = ? AND status = 'pending_approval'`,
+        [approvalTokenHash, application.id],
+      );
+      if (updateResult.affectedRows !== 1) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(409).json({ message: 'Only pending approval applications can be resent.' });
+      }
     }
 
     await connection.commit();
     transactionStarted = false;
 
     try {
-      await emailService.sendAdminApplicationApprovalRequest(
+      await sendAdminApplicationApprovalNotification(
         { id: application.id, fullName: application.full_name, email: application.email },
         approvalToken,
       );
@@ -261,132 +292,29 @@ async function resendAdminApplicationApproval(req, res, next) {
 }
 
 async function decideAdminApplication(req, res, next) {
-  const tokenHash = approvalTokenDigest(req.body.token);
   const decision = req.body.decision;
-  const verificationCode = decision === 'approve' ? generateVerificationCode() : null;
-  const verificationCodeHash = verificationCode
-    ? verificationCodeDigest(verificationCode)
-    : null;
-  let connection;
-  let transactionStarted = false;
-  let application;
-
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
-    transactionStarted = true;
-    const [rows] = await connection.query(
-      `SELECT id, full_name, email,
-              (approval_expires_at <= CURRENT_TIMESTAMP) AS is_expired
-       FROM admin_applications
-       WHERE approval_token_hash = ? AND status = 'pending_approval'
-       FOR UPDATE`,
-      [tokenHash],
+    const result = await decideAdminApplicationByApprovalTokenHash(
+      approvalTokenDigest(req.body.token),
+      decision,
     );
-    application = rows[0];
-    if (!application) {
-      await connection.rollback();
-      transactionStarted = false;
+    if (result.outcome === 'unavailable') {
       return res.status(410).json({ message: 'This approval link is invalid, expired, or already used.' });
     }
-    if (isTrue(application.is_expired)) {
-      await connection.query(
-        `UPDATE admin_applications
-         SET status = 'expired',
-             password_hash = NULL,
-             approval_token_hash = NULL,
-             approval_expires_at = NULL
-         WHERE id = ? AND status = 'pending_approval'`,
-        [application.id],
-      );
-      await connection.commit();
-      transactionStarted = false;
-      return res.status(410).json({ message: 'This approval link is invalid, expired, or already used.' });
-    }
-
-    if (decision === 'approve') {
-      await connection.query(
-        `UPDATE admin_applications
-         SET status = 'pending_verification',
-             approval_token_hash = NULL,
-             approval_expires_at = NULL,
-             approved_at = CURRENT_TIMESTAMP,
-             verification_code_hash = ?,
-             verification_expires_at =
-               DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${VERIFICATION_CODE_TTL_MINUTES} MINUTE),
-             verification_deadline_at =
-               DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${VERIFICATION_DEADLINE_HOURS} HOUR),
-             verification_failed_attempts = 0,
-             verification_resend_count = 0,
-             verification_last_sent_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND status = 'pending_approval'`,
-        [verificationCodeHash, application.id],
-      );
-    } else {
-      await connection.query(
-        `UPDATE admin_applications
-         SET status = 'rejected',
-             password_hash = NULL,
-             approval_token_hash = NULL,
-             approval_expires_at = NULL,
-             rejected_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND status = 'pending_approval'`,
-        [application.id],
-      );
-    }
-    await connection.commit();
-    transactionStarted = false;
-
-    try {
-      if (decision === 'approve') {
-        await emailService.sendAdminApplicationVerification(
-          application.email,
-          formatVerificationCode(verificationCode),
-          VERIFICATION_CODE_TTL_MINUTES,
-        );
-      } else {
-        await emailService.sendAdminApplicationRejection(application.email);
-      }
-    } catch {
-      if (decision === 'approve') {
-        const [clearResult] = await db.query(
-          `UPDATE admin_applications
-           SET verification_code_hash = NULL,
-               verification_expires_at = NULL
-           WHERE id = ? AND verification_code_hash = ? AND status = 'pending_verification'`,
-          [application.id, verificationCodeHash],
-        );
-        if (clearResult.affectedRows !== 1) {
-          const clearError = new Error('Undelivered Admin verification code could not be invalidated.');
-          clearError.code = 'ADMIN_VERIFICATION_INVALIDATION_FAILED';
-          throw clearError;
-        }
-      }
+    if (!result.notificationSent) {
       return res.status(502).json({
         message: decision === 'approve'
           ? 'The decision was recorded, but the applicant email could not be sent.'
           : 'The decision was recorded, but the applicant notification could not be sent.',
       });
     }
-
     return res.json({
       message: decision === 'approve'
         ? 'Approval recorded. SMTP accepted the verification email; delivery is not confirmed.'
         : 'Rejection recorded. SMTP accepted the applicant notification; delivery is not confirmed.',
     });
   } catch (error) {
-    if (transactionStarted) {
-      try {
-        await connection.rollback();
-      } catch (rollbackError) {
-        console.error(`Admin application decision rollback failed: ${rollbackError.code || rollbackError.name}`);
-      }
-    }
     return next(error);
-  } finally {
-    if (connection) {
-      connection.release();
-    }
   }
 }
 
@@ -447,6 +375,7 @@ async function resendAdminApplicationCode(req, res, next) {
     const [updateResult] = await connection.query(
       `UPDATE admin_applications
        SET verification_code_hash = ?,
+           verification_delivery_status = 'pending',
            verification_expires_at =
              DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${VERIFICATION_CODE_TTL_MINUTES} MINUTE),
            verification_failed_attempts = 0,
@@ -474,7 +403,8 @@ async function resendAdminApplicationCode(req, res, next) {
       const [clearResult] = await db.query(
         `UPDATE admin_applications
          SET verification_code_hash = NULL,
-             verification_expires_at = NULL
+             verification_expires_at = NULL,
+             verification_delivery_status = 'unknown'
          WHERE id = ? AND verification_code_hash = ? AND status = 'pending_verification'`,
         [application.id, verificationCodeHash],
       );
@@ -484,6 +414,20 @@ async function resendAdminApplicationCode(req, res, next) {
         throw clearError;
       }
       return res.status(502).json({ message: 'The verification email could not be sent. Please try again later.' });
+    }
+
+    const [deliveryResult] = await db.query(
+      `UPDATE admin_applications
+       SET verification_delivery_status = 'sent'
+       WHERE id = ? AND status = 'pending_verification'
+         AND verification_code_hash = ?
+         AND verification_delivery_status = 'pending'`,
+      [application.id, verificationCodeHash],
+    );
+    if (deliveryResult.affectedRows !== 1) {
+      const deliveryError = new Error('Admin verification delivery status could not be recorded.');
+      deliveryError.code = 'ADMIN_VERIFICATION_DELIVERY_UPDATE_FAILED';
+      throw deliveryError;
     }
 
     return res.status(202).json({ message: RESEND_RESPONSE });

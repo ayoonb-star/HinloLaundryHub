@@ -1,5 +1,6 @@
 const nodemailer = require('nodemailer');
 const {
+  approvalDashboardConfigured,
   adminApplicationApproverEmail,
   publicApiBaseUrl,
   smtp,
@@ -51,11 +52,18 @@ function isSafeLogValue(value, pattern, maxLength) {
 
 function safeRecipient(recipient) {
   return isSafeLogValue(recipient, /^[^\s@<>]+@[^\s@<>]+$/, 254)
-    ? recipient
+    ? '[redacted]'
     : 'unavailable';
 }
 
-function safeMessageId(messageId) {
+function safeMessageId(messageId, recipient) {
+  if (
+    typeof messageId === 'string' &&
+    typeof recipient === 'string' &&
+    messageId.toLowerCase().includes(recipient.toLowerCase())
+  ) {
+    return 'unavailable';
+  }
   return isSafeLogValue(messageId, /^[A-Za-z0-9@._+<>-]+$/, 255)
     ? messageId
     : 'unavailable';
@@ -83,8 +91,9 @@ function getAdminApiBaseUrl() {
     : `${baseUrl}${API_VERSION_PREFIX}`;
 }
 
-async function sendAdminApplicationEmail(operation, message) {
+async function sendApplicationEmail(applicationType, operation, message) {
   const recipient = safeRecipient(message.to);
+  const label = `${applicationType} application`;
 
   try {
     const transporter = createTransporter();
@@ -101,20 +110,24 @@ async function sendAdminApplicationEmail(operation, message) {
       throw error;
     }
 
-    console.info('Admin application email accepted by SMTP; mailbox delivery is unconfirmed.', {
+    console.info(`${label} email accepted by SMTP; mailbox delivery is unconfirmed.`, {
       operation,
       recipient,
-      messageId: safeMessageId(result.messageId),
+      messageId: safeMessageId(result.messageId, message.to),
     });
     return result;
   } catch (error) {
-    console.error('Admin application SMTP submission failed.', {
+    console.error(`${label} SMTP submission failed.`, {
       operation,
       recipient,
       ...safeSmtpErrorDetails(error),
     });
     throw error;
   }
+}
+
+function sendAdminApplicationEmail(operation, message) {
+  return sendApplicationEmail('Admin', operation, message);
 }
 
 async function sendAdminApplicationApprovalRequest(application, approvalToken) {
@@ -143,7 +156,7 @@ async function sendAdminApplicationApprovalRequest(application, approvalToken) {
   await sendAdminApplicationEmail('approval_request', {
     from: smtp.from,
     to: adminApplicationApproverEmail,
-    subject: 'LabadaHub Admin application requires review',
+    subject: 'LabadaHub Admin application requires approval',
     text: [
       'An applicant requested a LabadaHub Admin account.',
       `Name: ${application.fullName}`,
@@ -160,6 +173,104 @@ async function sendAdminApplicationApprovalRequest(application, approvalToken) {
       `<p><a href="${safeDeclineUrl}" style="display:inline-block;background:#b3261e;color:#fff;padding:12px 20px;text-decoration:none;border-radius:4px;font-weight:bold">DECLINE</a></p>`,
       '<p>These actions expire after 48 hours.</p>',
     ].join(''),
+  });
+}
+
+async function sendAdminApplicationDashboardNotification(application) {
+  if (!approvalDashboardConfigured) {
+    console.error('Admin application dashboard email configuration is incomplete.', {
+      operation: 'dashboard_notification',
+      recipient: safeRecipient(adminApplicationApproverEmail),
+      code: 'APPROVAL_DASHBOARD_CONFIGURATION_MISSING',
+    });
+    throw new Error('Admin application dashboard email configuration is incomplete.');
+  }
+  const dashboardUrl = `${new URL(publicApiBaseUrl).origin}/approval`;
+  const safeName = escapeHtml(application.fullName);
+  const safeEmail = escapeHtml(application.email);
+  const safeDashboardUrl = escapeHtml(dashboardUrl);
+
+  await sendAdminApplicationEmail('dashboard_notification', {
+    from: smtp.from,
+    to: adminApplicationApproverEmail,
+    subject: 'LabadaHub Admin application requires review',
+    text: [
+      'An applicant requested a LabadaHub Admin account.',
+      `Name: ${application.fullName}`,
+      `Email: ${application.email}`,
+      'Status: pending approval',
+      '',
+      `Review applications in the LabadaHub Approval Dashboard: ${dashboardUrl}`,
+    ].join('\n'),
+    html: [
+      '<p>An applicant requested a LabadaHub Admin account.</p>',
+      `<p><strong>Name:</strong> ${safeName}<br><strong>Email:</strong> ${safeEmail}</p>`,
+      '<p><strong>Status:</strong> pending approval</p>',
+      `<p><a href="${safeDashboardUrl}">Open the LabadaHub Approval Dashboard</a></p>`,
+    ].join(''),
+  });
+}
+
+async function sendStaffApplicationNotification(application) {
+  const safeName = escapeHtml(application.fullName);
+  const safeEmail = escapeHtml(application.email);
+  const dashboardUrl = approvalDashboardConfigured
+    ? `${new URL(publicApiBaseUrl).origin}/approval`
+    : '';
+  const dashboardNotice = dashboardUrl
+    ? `Review applications in the LabadaHub Approval Dashboard: ${dashboardUrl}`
+    : '';
+  await sendApplicationEmail('Staff', 'submission_notice', {
+    from: smtp.from,
+    to: adminApplicationApproverEmail,
+    subject: 'LabadaHub Staff application requires review',
+    text: [
+      'A person applied to join LabadaHub Staff.',
+      `Name: ${application.fullName}`,
+      `Email: ${application.email}`,
+      `Requested role: ${application.requestedRole}`,
+      'Status: pending approval',
+      ...(dashboardNotice ? ['', dashboardNotice] : []),
+    ].join('\n'),
+    html: [
+      '<p>A person applied to join LabadaHub Staff.</p>',
+      `<p><strong>Name:</strong> ${safeName}<br><strong>Email:</strong> ${safeEmail}</p>`,
+      `<p><strong>Requested role:</strong> ${application.requestedRole}<br><strong>Status:</strong> pending approval</p>`,
+      ...(dashboardUrl
+        ? [`<p><a href="${escapeHtml(dashboardUrl)}">Open the LabadaHub Approval Dashboard</a></p>`]
+        : []),
+    ].join(''),
+  });
+}
+
+async function sendStaffApplicationInvitation(recipientEmail, invitationCode, expiresInDays) {
+  await sendApplicationEmail('Staff', 'invitation', {
+    from: smtp.from,
+    to: recipientEmail,
+    subject: 'Your LabadaHub Staff application was approved',
+    text: [
+      'Your LabadaHub Staff application was approved.',
+      '',
+      `Staff invitation code: ${invitationCode}`,
+      `This code is bound to this email address, can be used once, and expires in ${expiresInDays} days.`,
+      'Use the existing LabadaHub Staff registration flow to create your account.',
+    ].join('\n'),
+    html: [
+      '<p>Your LabadaHub Staff application was approved.</p>',
+      `<p><strong>Staff invitation code:</strong> ${escapeHtml(invitationCode)}</p>`,
+      `<p>This code is bound to this email address, can be used once, and expires in ${expiresInDays} days.</p>`,
+      '<p>Use the existing LabadaHub Staff registration flow to create your account.</p>',
+    ].join(''),
+  });
+}
+
+async function sendStaffApplicationRejection(recipientEmail) {
+  await sendApplicationEmail('Staff', 'rejection_notice', {
+    from: smtp.from,
+    to: recipientEmail,
+    subject: 'LabadaHub Staff application update',
+    text: 'Your LabadaHub Staff application was not approved.',
+    html: '<p>Your LabadaHub Staff application was not approved.</p>',
   });
 }
 
@@ -219,6 +330,10 @@ async function sendFirstAdminVerification(recipientEmail, verificationCode, expi
 
 module.exports = {
   sendAdminApplicationApprovalRequest,
+  sendAdminApplicationDashboardNotification,
+  sendStaffApplicationNotification,
+  sendStaffApplicationInvitation,
+  sendStaffApplicationRejection,
   sendAdminApplicationVerification,
   sendAdminApplicationRejection,
   sendFirstAdminVerification,

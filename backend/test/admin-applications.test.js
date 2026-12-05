@@ -8,7 +8,10 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
 process.env.FIRST_ADMIN_EMAIL = 'justinaceejay08@gmail.com';
 process.env.ADMIN_APPLICATION_APPROVER_EMAIL = 'labadahub7@gmail.com';
+process.env.ADMIN_APPLICATION_EMAIL_MODE = 'option1';
 process.env.PUBLIC_API_BASE_URL = 'https://api.example.test';
+process.env.APPROVAL_DASHBOARD_OAUTH_REDIRECT_URI =
+  'https://api.example.test/approval/oauth/callback';
 process.env.GOOGLE_OAUTH_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = 'test-client-secret';
 process.env.GOOGLE_OAUTH_REDIRECT_URI =
@@ -20,6 +23,7 @@ const app = require('../src/app');
 const db = require('../src/config/db');
 const { adminApplicationApproverEmail } = require('../src/config/env');
 const emailService = require('../src/services/email-service');
+const adminApplicationDecisionService = require('../src/services/admin-application-decision-service');
 const googleOAuth = require('../src/services/google-approval-oauth');
 const { createActionSignature } = require('../src/services/admin-application-approval-security');
 
@@ -106,6 +110,22 @@ function createConnection() {
 
       if (statement.startsWith('select id from users where email = ?')) {
         return [users.filter((user) => user.email === values[0]).map(({ id }) => ({ id })), []];
+      }
+
+      if (
+        statement.includes('from admin_applications') &&
+        statement.includes("where id = ? and status = 'pending_approval'") &&
+        statement.includes('for update')
+      ) {
+        const application = applications.find((item) =>
+          item.id === Number(values[0]) && item.status === 'pending_approval',
+        );
+        return [application ? [{
+          id: application.id,
+          full_name: application.fullName,
+          email: application.email,
+          is_expired: application.approvalExpiresAt <= Date.now() ? 1 : 0,
+        }] : [], []];
       }
 
       if (
@@ -218,6 +238,8 @@ function createConnection() {
           verificationFailedAttempts: 0,
           verificationResendCount: 0,
           verificationLastSentAt: null,
+          verificationDeliveryStatus: 'unknown',
+          rejectionNotificationStatus: 'unknown',
           completedAt: null,
           adminUserId: null,
           createdAt: Date.now(),
@@ -260,6 +282,7 @@ function createConnection() {
         application.verificationFailedAttempts = 0;
         application.verificationResendCount = 0;
         application.verificationLastSentAt = Date.now();
+        application.verificationDeliveryStatus = 'pending';
         return [{ affectedRows: 1 }, []];
       }
 
@@ -274,6 +297,7 @@ function createConnection() {
         application.approvalTokenHash = null;
         application.approvalExpiresAt = null;
         application.rejectedAt = Date.now();
+        application.rejectionNotificationStatus = 'pending';
         return [{ affectedRows: 1 }, []];
       }
 
@@ -351,6 +375,7 @@ function createConnection() {
           return [{ affectedRows: 0 }, []];
         }
         application.verificationCodeHash = codeHash;
+        application.verificationDeliveryStatus = 'pending';
         application.verificationExpiresAt = Date.now() + 15 * 60 * 1000;
         application.verificationFailedAttempts = 0;
         application.verificationResendCount += 1;
@@ -368,6 +393,47 @@ function createConnection() {
         }
         application.verificationCodeHash = null;
         application.verificationExpiresAt = null;
+        application.verificationDeliveryStatus = 'unknown';
+        return [{ affectedRows: 1 }, []];
+      }
+
+      if (statement.startsWith("update admin_applications set verification_delivery_status = 'sent'")) {
+        const [id] = values;
+        const application = applications.find((item) =>
+          item.id === id &&
+          item.status === 'pending_verification' &&
+          item.verificationDeliveryStatus === 'pending',
+        );
+        if (!application) {
+          return [{ affectedRows: 0 }, []];
+        }
+        application.verificationDeliveryStatus = 'sent';
+        return [{ affectedRows: 1 }, []];
+      }
+
+      if (statement.startsWith("update admin_applications set rejection_notification_status = 'sent'")) {
+        const [id] = values;
+        const application = applications.find((item) =>
+          item.id === id && item.status === 'rejected' &&
+          item.rejectionNotificationStatus === 'pending',
+        );
+        if (!application) {
+          return [{ affectedRows: 0 }, []];
+        }
+        application.rejectionNotificationStatus = 'sent';
+        return [{ affectedRows: 1 }, []];
+      }
+
+      if (statement.startsWith("update admin_applications set rejection_notification_status = 'unknown'")) {
+        const [id] = values;
+        const application = applications.find((item) =>
+          item.id === id && item.status === 'rejected' &&
+          item.rejectionNotificationStatus === 'pending',
+        );
+        if (!application) {
+          return [{ affectedRows: 0 }, []];
+        }
+        application.rejectionNotificationStatus = 'unknown';
         return [{ affectedRows: 1 }, []];
       }
 
@@ -801,12 +867,14 @@ test('does not send an approval request when the applicant address aliases the a
 test('scanner GETs only render the action shell and never mutate an application', async () => {
   await submitApplication();
   const token = sentApprovalToken();
-  const reviewPage = await request('/api/v1/auth/admin-applications/approval');
+  const removedApprovalPage = await request('/api/v1/auth/admin-applications/approval');
+  const decisionGet = await request('/api/v1/auth/admin-applications/decision');
   const actionPage = await request(
     `/api/v1/auth/admin-applications/action/1/approve#token=${token}`,
   );
 
-  assert.equal(reviewPage.status, 404);
+  assert.equal(removedApprovalPage.status, 404);
+  assert.equal(decisionGet.status, 404);
   assert.equal(actionPage.status, 200);
   assert.match(actionPage.body, /Continue to LabadaHub Admin approval/);
   assert.equal(actionPage.headers.get('referrer-policy'), 'no-referrer');
@@ -848,6 +916,16 @@ test('OAuth confirmation GET is read-only and uses secure approver cookies', asy
 
   assert.equal(flow.response.status, 200);
   assert.match(flow.response.body, /CONFIRM APPROVE/);
+  assert.equal(flow.response.headers.get('referrer-policy'), 'same-origin');
+  assert.match(
+    flow.response.body,
+    /<form method="post" action="\/api\/v1\/auth\/admin-applications\/decision">/,
+  );
+  assert.equal(flow.response.headers.get('x-frame-options'), 'DENY');
+  assert.match(
+    flow.response.headers.get('content-security-policy'),
+    /frame-ancestors 'none'/,
+  );
   assert.ok(sessionSetCookie);
   assert.match(sessionSetCookie, /HttpOnly/);
   assert.match(sessionSetCookie, /Secure/);
@@ -882,6 +960,30 @@ test('rejects OAuth sign-in when the Google email is not the configured approver
   assert.equal(applications[0].status, 'pending_approval');
   assert.equal(applications[0].approvalTokenHash, sha256(token));
   assert.equal(sentVerificationCodes.length, 0);
+});
+
+test('rejects the original First Admin for both Admin application decisions', async () => {
+  await submitApplication();
+  const token = sentApprovalToken();
+  const firstAdminEmail = process.env.FIRST_ADMIN_EMAIL;
+  assert.notEqual(firstAdminEmail, APPROVER_EMAIL);
+  assert.equal(adminApplicationApproverEmail, APPROVER_EMAIL);
+
+  for (const decision of ['approve', 'decline']) {
+    oauthIdentity = { email: firstAdminEmail, emailVerified: true };
+    const flow = await prepareDecision(token, decision);
+
+    assert.equal(flow.response.status, 403);
+    assert.equal(
+      (flow.response.headers.get('set-cookie') || '').includes('lh_admin_approval_session='),
+      false,
+    );
+    assert.equal(applications[0].status, 'pending_approval');
+    assert.equal(applications[0].approvalTokenHash, sha256(token));
+  }
+
+  assert.equal(sentVerificationCodes.length, 0);
+  assert.deepEqual(sentRejections, []);
 });
 
 test('rejects OAuth sign-in when the Google email is unverified', async () => {
@@ -929,8 +1031,22 @@ test('requires same-origin POST and CSRF token for a final decision', async () =
   assert.equal(missingSession.status, 403);
 
   const flow = await prepareDecision(token);
+  const opaqueOrigin = await submitPreparedDecision(flow, flow.csrfToken, 'null');
+  assert.equal(opaqueOrigin.status, 403);
+  assert.equal(opaqueOrigin.body.error.code, 'CORS_ORIGIN_DENIED');
+
   const invalidOrigin = await submitPreparedDecision(flow, flow.csrfToken, 'https://attacker.example');
   assert.equal(invalidOrigin.status, 403);
+  const missingCsrf = await request('/api/v1/auth/admin-applications/decision', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://api.example.test',
+      Cookie: flow.sessionCookie,
+    },
+    contentType: 'application/x-www-form-urlencoded',
+    body: {},
+  });
+  assert.equal(missingCsrf.status, 403);
   const invalidCsrf = await request('/api/v1/auth/admin-applications/decision', {
     method: 'POST',
     headers: {
@@ -947,6 +1063,74 @@ test('requires same-origin POST and CSRF token for a final decision', async () =
   assert.equal(sentVerificationCodes.length, 0);
 });
 
+test('shared decision service approves a pending application by ID', async () => {
+  await submitApplication();
+  const application = applications[0];
+
+  const result = await adminApplicationDecisionService.decideAdminApplicationById(
+    application.id,
+    'approve',
+  );
+
+  assert.deepEqual(result, { outcome: 'recorded', notificationSent: true });
+  assert.equal(application.status, 'pending_verification');
+  assert.equal(application.approvalTokenHash, null);
+  assert.ok(application.verificationCodeHash);
+  assert.equal(application.verificationDeliveryStatus, 'sent');
+  assert.equal(sentVerificationCodes.length, 1);
+  assert.equal(sentVerificationCodes[0].email, application.email);
+});
+
+test('shared decision service declines a pending application by ID without verification', async () => {
+  await submitApplication();
+  const application = applications[0];
+
+  const result = await adminApplicationDecisionService.decideAdminApplicationById(
+    application.id,
+    'reject',
+  );
+
+  assert.deepEqual(result, { outcome: 'recorded', notificationSent: true });
+  assert.equal(application.status, 'rejected');
+  assert.equal(application.passwordHash, null);
+  assert.equal(application.approvalTokenHash, null);
+  assert.equal(application.rejectionNotificationStatus, 'sent');
+  assert.equal(sentVerificationCodes.length, 0);
+  assert.deepEqual(sentRejections, [application.email]);
+});
+
+test('shared decision service expires an application selected by ID', async () => {
+  await submitApplication();
+  const application = applications[0];
+  application.approvalExpiresAt = Date.now() - 1;
+
+  const result = await adminApplicationDecisionService.decideAdminApplicationById(
+    application.id,
+    'approve',
+  );
+
+  assert.deepEqual(result, { outcome: 'unavailable' });
+  assert.equal(application.status, 'expired');
+  assert.equal(application.passwordHash, null);
+  assert.equal(application.approvalTokenHash, null);
+  assert.equal(sentVerificationCodes.length, 0);
+});
+
+test('shared decision service serializes repeated decisions selected by ID', async () => {
+  await submitApplication();
+  const application = applications[0];
+
+  const results = await Promise.all([
+    adminApplicationDecisionService.decideAdminApplicationById(application.id, 'approve'),
+    adminApplicationDecisionService.decideAdminApplicationById(application.id, 'approve'),
+  ]);
+
+  assert.equal(results.filter((result) => result.outcome === 'recorded').length, 1);
+  assert.equal(results.filter((result) => result.outcome === 'unavailable').length, 1);
+  assert.equal(application.status, 'pending_verification');
+  assert.equal(sentVerificationCodes.length, 1);
+});
+
 test('approval sends a verification code and creates the Admin only after verification', async () => {
   await submitApplication();
   const token = sentApprovalToken();
@@ -959,6 +1143,7 @@ test('approval sends a verification code and creates the Admin only after verifi
   assert.match(approval.body, /Decision recorded/);
   assert.equal(application.status, 'pending_verification');
   assert.equal(sentVerificationCodes[0].email, application.email);
+  assert.equal(application.verificationDeliveryStatus, 'sent');
   assert.match(sentCode, /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){2}$/);
   assert.equal(application.verificationCodeHash, sha256(normalizedCode));
   assert.equal(users.length, 0);
@@ -974,6 +1159,7 @@ test('approval sends a verification code and creates the Admin only after verifi
   assert.equal(application.passwordHash, null);
   assert.equal(application.approvalTokenHash, null);
   assert.equal(application.verificationCodeHash, null);
+  assert.equal(application.verificationDeliveryStatus, 'sent');
   assert.equal(bootstrapState.completedAt !== null, true);
   assert.equal(bootstrapState.adminUserId, users[0].id);
   assert.equal(jwt.verify(completion.body.token, process.env.JWT_SECRET).role, 'admin');
@@ -993,11 +1179,29 @@ test('rejects an application and prevents later verification', async () => {
   assert.equal(application.status, 'rejected');
   assert.equal(application.passwordHash, null);
   assert.equal(application.approvalTokenHash, null);
+  assert.equal(application.rejectionNotificationStatus, 'sent');
   assert.deepEqual(sentRejections, ['applicant@example.com']);
   assert.equal(users.length, 0);
 
   const completion = await verify(application.email, 'A'.repeat(12));
   assert.equal(completion.status, 403);
+  assert.equal(users.length, 0);
+});
+
+test('marks an Admin rejection notification as unknown when SMTP fails', async () => {
+  await submitApplication();
+  failRejectionEmail = true;
+
+  const response = await decide(sentApprovalToken(), 'reject');
+  const application = applications[0];
+
+  assert.equal(response.status, 502);
+  assert.equal(application.status, 'rejected');
+  assert.equal(application.passwordHash, null);
+  assert.equal(application.approvalTokenHash, null);
+  assert.equal(application.rejectionNotificationStatus, 'unknown');
+  assert.equal(sentRejections.length, 1);
+  assert.equal(sentVerificationCodes.length, 0);
   assert.equal(users.length, 0);
 });
 
@@ -1150,6 +1354,7 @@ test('invalidates an undelivered verification code and allows a later resend', a
   assert.equal(approval.status, 502);
   assert.equal(applications[0].status, 'pending_verification');
   assert.equal(applications[0].verificationCodeHash, null);
+  assert.equal(applications[0].verificationDeliveryStatus, 'unknown');
 
   failVerificationEmail = false;
   applications[0].verificationLastSentAt = Date.now() - 61_000;
@@ -1161,4 +1366,5 @@ test('invalidates an undelivered verification code and allows a later resend', a
   assert.equal(resend.status, 202);
   assert.equal(sentVerificationCodes.length, 2);
   assert.notEqual(applications[0].verificationCodeHash, null);
+  assert.equal(applications[0].verificationDeliveryStatus, 'sent');
 });

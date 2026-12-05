@@ -152,7 +152,7 @@ export default function AdminScreen() {
       </Card>
 
       <Card>
-        <SectionTitle title="Admin applications" detail="Admin applicants are reviewed by the authorized approval mailbox and must verify their email before account creation." />
+        <SectionTitle title="Admin applications" detail="Admin applicants must be approved by the authorized mailbox and verify their email before account creation." />
       </Card>
 
       <Card>

@@ -173,7 +173,13 @@ async function renderActionPage(req, res) {
              body: JSON.stringify({token, signature})
            });
            const result = await response.json();
-           if (!response.ok || typeof result.authorizationUrl !== 'string') {
+           if (!response.ok) {
+             status.textContent = response.status === 503
+               ? 'Admin application approval is not configured. Please contact LabadaHub support.'
+               : 'Secure sign-in could not be started. Please reopen the email action.';
+             return;
+           }
+           if (typeof result.authorizationUrl !== 'string') {
              throw new Error('Sign-in could not be started.');
            }
            const authUrl = new URL(result.authorizationUrl);
@@ -323,6 +329,8 @@ async function renderConfirmationPage(req, res) {
     }
     const action = session.decision === 'approve' ? 'APPROVE' : 'DECLINE';
     setPrivatePageHeaders(res);
+    // Native form navigations under no-referrer can serialize Origin as null.
+    res.set('Referrer-Policy', 'same-origin');
     return res.type('html').send(page(
       `Confirm ${action}`,
       `<p>You are signed in as the authorized approver.</p>

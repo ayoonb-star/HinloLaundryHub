@@ -1,33 +1,50 @@
 const { OAuth2Client } = require('google-auth-library');
 const {
   adminApplicationApprovalConfigured,
+  approvalDashboardConfigured,
+  approvalDashboardOAuthRedirectUri,
   googleOAuthClientId,
   googleOAuthClientSecret,
   googleOAuthRedirectUri,
 } = require('../config/env');
 
-let client;
+const clients = new Map();
 
-function isConfigured() {
-  return adminApplicationApprovalConfigured;
+function isConfigured(redirectUri = googleOAuthRedirectUri) {
+  if (redirectUri === googleOAuthRedirectUri) {
+    return adminApplicationApprovalConfigured;
+  }
+  return redirectUri === approvalDashboardOAuthRedirectUri &&
+    approvalDashboardConfigured;
 }
 
-function getClient() {
-  if (!isConfigured()) {
+function getClient(redirectUri = googleOAuthRedirectUri) {
+  if (!isConfigured(redirectUri)) {
     throw new Error('Admin application Google OAuth is not configured.');
   }
-  if (!client) {
-    client = new OAuth2Client(
+  if (
+    redirectUri !== googleOAuthRedirectUri &&
+    redirectUri !== approvalDashboardOAuthRedirectUri
+  ) {
+    throw new Error('Google OAuth redirect URI is not configured.');
+  }
+  if (!clients.has(redirectUri)) {
+    clients.set(redirectUri, new OAuth2Client(
       googleOAuthClientId,
       googleOAuthClientSecret,
-      googleOAuthRedirectUri,
-    );
+      redirectUri,
+    ));
   }
-  return client;
+  return clients.get(redirectUri);
 }
 
-function createAuthorizationUrl({ state, nonce, codeChallenge }) {
-  return getClient().generateAuthUrl({
+function createAuthorizationUrl({
+  state,
+  nonce,
+  codeChallenge,
+  redirectUri = googleOAuthRedirectUri,
+}) {
+  return getClient(redirectUri).generateAuthUrl({
     access_type: 'online',
     prompt: 'select_account',
     response_type: 'code',
@@ -39,11 +56,15 @@ function createAuthorizationUrl({ state, nonce, codeChallenge }) {
   });
 }
 
-async function exchangeAuthorizationCode(code, codeVerifier) {
-  const { tokens } = await getClient().getToken({
+async function exchangeAuthorizationCode(
+  code,
+  codeVerifier,
+  redirectUri = googleOAuthRedirectUri,
+) {
+  const { tokens } = await getClient(redirectUri).getToken({
     code,
     codeVerifier,
-    redirect_uri: googleOAuthRedirectUri,
+    redirect_uri: redirectUri,
   });
   if (!tokens.id_token) {
     const error = new Error('Google did not return an ID token.');
@@ -53,8 +74,8 @@ async function exchangeAuthorizationCode(code, codeVerifier) {
   return tokens.id_token;
 }
 
-async function verifyIdentity(idToken) {
-  const ticket = await getClient().verifyIdToken({
+async function verifyIdentity(idToken, redirectUri = googleOAuthRedirectUri) {
+  const ticket = await getClient(redirectUri).verifyIdToken({
     idToken,
     audience: googleOAuthClientId,
   });

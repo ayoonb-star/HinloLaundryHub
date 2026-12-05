@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 
 export type LaundryService = {
-  id: string;
+  id: number;
   name: string;
   rate: number;
   unit: 'kg' | 'item';
@@ -24,7 +24,9 @@ export type LaundryBooking = {
 
 type LaundryContextValue = {
   booking: LaundryBooking | null;
-  createBooking: (booking: Omit<LaundryBooking, 'reference' | 'status' | 'verifiedQuantity'>) => void;
+  createBooking: (
+    booking: Omit<LaundryBooking, 'reference' | 'status' | 'verifiedQuantity'> & { reference?: string },
+  ) => void;
   updateBooking: (updates: Partial<Pick<LaundryBooking, 'status' | 'verifiedQuantity'>>) => void;
 };
 
@@ -37,10 +39,12 @@ export function LaundryProvider({ children }: PropsWithChildren) {
   const value = useMemo(
     () => ({
       booking,
-      createBooking: (details: Omit<LaundryBooking, 'reference' | 'status' | 'verifiedQuantity'>) => {
+      createBooking: (
+        details: Omit<LaundryBooking, 'reference' | 'status' | 'verifiedQuantity'> & { reference?: string },
+      ) => {
         const nextBooking = {
           ...details,
-          reference: `FS-${String(Date.now()).slice(-6)}`,
+          reference: details.reference ?? `FS-${String(Date.now()).slice(-6)}`,
           status: 'Booked',
           verifiedQuantity: null,
         };
