@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
 require_once dirname(__DIR__, 2) . '/app/core/StaffNotificationManagement.php';
 require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
 
@@ -238,6 +239,7 @@ $lastResult = min($page * $perPage, $totalRows);
     <link href="/assets/css/system.css" rel="stylesheet">
 </head>
 <body>
+<?php StaffLayout::start('notifications'); ?>
 <main class="container-fluid px-3 px-lg-4 py-3 py-lg-4">
     <header class="topbar d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 p-lg-4 mb-4">
         <div class="d-flex align-items-center gap-3">
@@ -426,5 +428,6 @@ $lastResult = min($page * $perPage, $totalRows);
         <?php endif; ?>
     </section>
 </main>
+<?php StaffLayout::end(); ?>
 </body>
 </html>

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
 require_once dirname(__DIR__, 2) . '/app/core/StaffProfileManagement.php';
 require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
 
@@ -135,6 +136,7 @@ $formatDateTime = static function (?string $value): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>My Profile | Hinlo Laundry Hub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
         :root {
             --ink: #17283f;
@@ -175,6 +177,7 @@ $formatDateTime = static function (?string $value): string {
     <link href="/assets/css/system.css" rel="stylesheet">
 </head>
 <body>
+<?php StaffLayout::start('profile'); ?>
 <main class="container-fluid px-3 px-lg-4 py-3 py-lg-4">
     <header class="surface d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 p-lg-4 mb-4">
         <div class="d-flex align-items-center gap-3">
@@ -300,5 +303,6 @@ $formatDateTime = static function (?string $value): string {
         </div>
     <?php endif; ?>
 </main>
+<?php StaffLayout::end(); ?>
 </body>
 </html>

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
 require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Staff']);
@@ -373,96 +374,7 @@ $metrics = [
     <link href="/assets/css/system.css" rel="stylesheet">
 </head>
 <body>
-<div class="d-flex min-vh-100">
-    <aside
-        class="offcanvas-lg offcanvas-start app-sidebar"
-        tabindex="-1"
-        id="staffSidebar"
-        aria-labelledby="staffSidebarLabel"
-    >
-        <div class="offcanvas-header d-lg-none border-bottom border-secondary-subtle">
-            <h2 class="h6 mb-0" id="staffSidebarLabel">Hinlo Laundry Hub</h2>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close navigation"></button>
-        </div>
-        <div class="offcanvas-body p-0">
-            <div class="d-flex flex-column h-100 p-3">
-                <div class="sidebar-brand d-flex align-items-center gap-3 px-2">
-                    <div class="brand-mark" aria-hidden="true">HL</div>
-                    <div>
-                        <div class="fw-semibold">Hinlo Laundry Hub</div>
-                        <small class="text-white-50">Staff workspace</small>
-                    </div>
-                </div>
-
-                <nav class="mt-3" aria-label="Staff navigation">
-                    <div class="sidebar-label px-2 mb-2">Workspace</div>
-                    <ul class="nav flex-column gap-1">
-                        <li class="nav-item">
-                            <a class="nav-link active" href="/staff/dashboard.php" aria-current="page">
-                                <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i><span>Dashboard</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/bookings.php">
-                                <i class="bi bi-calendar2-week" aria-hidden="true"></i><span>Booking Management</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/walk_in_orders.php">
-                                <i class="bi bi-bag-plus" aria-hidden="true"></i><span>Walk-in Orders</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/laundry_queue.php">
-                                <i class="bi bi-list-check" aria-hidden="true"></i><span>Laundry Queue</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/order_status.php">
-                                <i class="bi bi-arrow-left-right" aria-hidden="true"></i><span>Order Status</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/payments.php">
-                                <i class="bi bi-credit-card" aria-hidden="true"></i><span>Payments</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/pickup_release.php">
-                                <i class="bi bi-bag-check" aria-hidden="true"></i><span>Pick-Up and Release</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/released_orders.php">
-                                <i class="bi bi-clock-history" aria-hidden="true"></i><span>Released Orders</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/notifications.php">
-                                <i class="bi bi-bell" aria-hidden="true"></i><span>Notifications</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="/staff/profile.php">
-                                <i class="bi bi-person-circle" aria-hidden="true"></i><span>My Profile</span>
-                            </a>
-                        </li>
-                    </ul>
-                </nav>
-
-                <div class="mt-auto pt-3 border-top border-secondary-subtle">
-                    <form method="post" action="/authentication/logout.php">
-                        <?= csrfField() ?>
-                        <button class="nav-link sidebar-logout" type="submit">
-                            <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span>Logout</span>
-                        </button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </aside>
-
-    <div class="flex-grow-1 min-vh-100">
+<?php StaffLayout::start('dashboard', false); ?>
         <header class="topbar d-flex align-items-center px-3 px-lg-4">
             <button
                 class="btn btn-outline-secondary d-lg-none me-3"
@@ -539,8 +451,6 @@ $metrics = [
                 </div>
             </section>
         </main>
-    </div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<?php StaffLayout::end(); ?>
 </body>
 </html>

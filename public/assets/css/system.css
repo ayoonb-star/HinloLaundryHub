@@ -327,6 +327,68 @@ h1, h2, h3, h4, h5, h6 {
     box-shadow: 8px 0 28px rgba(13, 52, 73, .12);
 }
 
+.staff-layout-content {
+    min-width: 0;
+}
+
+.staff-layout .app-sidebar {
+    --bs-offcanvas-width: 278px;
+    color: #fff;
+}
+
+.staff-layout .sidebar-brand {
+    min-height: 76px;
+}
+
+.staff-layout .sidebar-label {
+    color: #a7b5c8;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.staff-layout .app-sidebar .nav-link {
+    align-items: center;
+    color: #e4ebf3;
+    display: flex;
+    gap: .8rem;
+    min-height: 44px;
+    padding: .65rem .8rem;
+}
+
+.staff-layout .app-sidebar .nav-link i {
+    font-size: 1.05rem;
+    text-align: center;
+    width: 22px;
+}
+
+.staff-layout .sidebar-logout {
+    background: transparent;
+    border: 0;
+    text-align: left;
+    width: 100%;
+}
+
+.staff-sidebar-toggle {
+    margin: .75rem .75rem 0;
+}
+
+@media (min-width: 992px) {
+    .staff-layout .app-sidebar {
+        flex: 0 0 278px;
+        height: 100vh;
+        position: sticky;
+        top: 0;
+        visibility: visible !important;
+        width: 278px;
+    }
+
+    .staff-layout .app-sidebar .offcanvas-body {
+        overflow-y: auto;
+    }
+}
+
 .app-sidebar .nav-link {
     border-radius: .7rem;
     transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;

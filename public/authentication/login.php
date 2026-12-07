@@ -124,7 +124,7 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Login | Hinlo Laundry Hub</title>
+    <title>Sign In | Hinlo Laundry Hub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/assets/css/system.css" rel="stylesheet">
 </head>
@@ -136,7 +136,7 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
                 <img src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
                 <span>Laundry care, made simple</span>
             </div>
-            <h1 class="h3 mb-3">Hinlo Laundry Hub Login</h1>
+            <h1 class="h3 mb-3">Sign In</h1>
             <p class="text-secondary">Sign in with your username or email address.</p>
 
             <?php if ($errors !== []): ?>
@@ -184,10 +184,10 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
                         >
                     </div>
 
-                    <button type="submit" class="btn btn-primary">Login</button>
+                    <button type="submit" class="btn btn-primary">Sign In</button>
                 </form>
             <?php endif; ?>
-            <p class="mt-4 mb-0 text-secondary">New to Hinlo Laundry Hub? <a href="/authentication/register.php">Create a Customer account</a></p>
+            <p class="mt-4 mb-0 text-secondary">Don't have an account? <a href="/authentication/register.php">Create Account</a></p>
         </div>
     </div>
 </main>

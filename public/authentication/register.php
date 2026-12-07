@@ -64,7 +64,7 @@ if ($requestMethod === 'POST' && $errors === []) {
                 $_POST['password_confirmation'] ?? null
             );
             unset($_POST['password'], $_POST['password_confirmation']);
-            $_SESSION['customer_registration_flash'] = 'Your Customer account is ready. Sign in to continue.';
+            $_SESSION['customer_registration_flash'] = 'Your account is ready. Sign in to continue.';
             header('Location: /authentication/login.php', true, 303);
             exit;
         } catch (CustomerManagementException $exception) {
@@ -84,7 +84,7 @@ if ($requestMethod === 'POST' && $errors === []) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Customer Registration | Hinlo Laundry Hub</title>
+    <title>Create Account | Hinlo Laundry Hub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/assets/css/system.css" rel="stylesheet">
 </head>
@@ -98,7 +98,7 @@ if ($requestMethod === 'POST' && $errors === []) {
                         <img src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
                         <span>Laundry care, made simple</span>
                     </div>
-                    <h1 class="h3 mb-2">Create a Customer Account</h1>
+                    <h1 class="h3 mb-2">Create Account</h1>
                     <p class="text-secondary mb-4">Register to book a drop-off time and follow your laundry.</p>
 
                     <?php if ($errors !== []): ?>
@@ -145,10 +145,10 @@ if ($requestMethod === 'POST' && $errors === []) {
                                 <input class="form-control" id="password_confirmation" name="password_confirmation" type="password" minlength="12" maxlength="72" autocomplete="new-password" required>
                             </div>
                         </div>
-                        <button class="btn btn-primary mt-4" type="submit">Create account</button>
+                        <button class="btn btn-primary mt-4" type="submit">Create Account</button>
                     </form>
 
-                    <p class="mb-0 mt-4 text-secondary">Already registered? <a href="/authentication/login.php">Sign in</a></p>
+                    <p class="mb-0 mt-4 text-secondary">Already have an account? <a href="/authentication/login.php">Sign In</a></p>
                 </div>
             </section>
         </div>
