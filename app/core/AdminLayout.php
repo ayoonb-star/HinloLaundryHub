@@ -23,7 +23,6 @@ function adminPageHeader(string $title, string $activePage, array $administrator
         'customers' => ['Customers', '/admin/customers.php'],
         'staff' => ['Staff', '/admin/staff.php'],
         'services' => ['Services', '/admin/services.php'],
-        'categories' => ['Categories', '/admin/categories.php'],
         'pricing' => ['Pricing', '/admin/pricing.php'],
         'fragrances' => ['Fragrances', '/admin/fragrances.php'],
         'reports' => ['Reports', '/admin/reports.php'],
@@ -41,6 +40,7 @@ function adminPageHeader(string $title, string $activePage, array $administrator
         <style>
             body { background: #f3f6fa; color: #17283f; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
             .admin-topbar, .admin-surface { background: #fff; border: 1px solid #e6ebf1; border-radius: 1rem; box-shadow: 0 8px 26px rgba(23, 40, 63, .045); }
+            .admin-topbar { position: sticky; top: .75rem; z-index: 1020; }
             .admin-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
             .admin-nav a { color: #43536b; text-decoration: none; padding: .4rem .65rem; border-radius: .5rem; }
             .admin-nav a:hover, .admin-nav a.active { background: #e8f2f5; color: #0c5965; }
@@ -59,7 +59,7 @@ function adminPageHeader(string $title, string $activePage, array $administrator
                 <img class="admin-brand-logo" src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub" width="136" height="70">
                 <div>
                     <div class="fw-bold">Administrator workspace</div>
-                    <div class="small text-secondary"><?= e($administrator['username']) ?></div>
+                    <div class="small text-secondary">Xhander</div>
                 </div>
             </div>
             <form method="post" action="/authentication/logout.php" class="m-0">

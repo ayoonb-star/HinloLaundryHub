@@ -227,7 +227,6 @@ try {
         <a class="nav-link" href="/admin/customers.php">Customers</a>
         <a class="nav-link active" aria-current="page" href="/admin/staff.php">Staff</a>
         <a class="nav-link" href="/admin/services.php">Services</a>
-        <a class="nav-link" href="/admin/categories.php">Categories</a>
         <a class="nav-link" href="/admin/pricing.php">Pricing</a>
         <a class="nav-link" href="/admin/fragrances.php">Fragrances</a>
         <a class="nav-link" href="/admin/reports.php">Reports</a>
