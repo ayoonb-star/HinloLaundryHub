@@ -56,7 +56,7 @@ function adminPageHeader(string $title, string $activePage, array $administrator
     <header class="admin-topbar container-fluid p-3 p-lg-4 mt-3">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div class="d-flex align-items-center gap-3">
-                <img class="admin-brand-logo" src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub" width="136" height="70">
+                <img class="admin-brand-logo" src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub" width="170" height="96">
                 <div>
                     <div class="fw-bold">Administrator workspace</div>
                     <div class="small text-secondary">Xhander</div>

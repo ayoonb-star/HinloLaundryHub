@@ -31,17 +31,14 @@ final class StaffLayout
         aria-labelledby="staffSidebarLabel"
     >
         <div class="offcanvas-header d-lg-none border-bottom border-secondary-subtle">
-            <h2 class="h6 mb-0" id="staffSidebarLabel">Hinlo Laundry Hub</h2>
+            <h2 class="h6 mb-0" id="staffSidebarLabel">Staff navigation</h2>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close navigation"></button>
         </div>
         <div class="offcanvas-body p-0">
             <div class="d-flex flex-column h-100 p-3">
                 <div class="sidebar-brand d-flex align-items-center gap-3 px-2">
-                    <div class="brand-mark" aria-hidden="true">HL</div>
-                    <div>
-                        <div class="fw-semibold">Hinlo Laundry Hub</div>
-                        <small class="text-white-50">Staff workspace</small>
-                    </div>
+                    <img class="staff-brand-logo" src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
+                    <small class="text-white-50">Staff workspace</small>
                 </div>
 
                 <nav class="mt-3" aria-label="Staff navigation">

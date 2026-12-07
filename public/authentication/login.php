@@ -132,7 +132,7 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
 <main class="container py-5 auth-shell">
     <div class="row justify-content-center">
         <div class="col-lg-6 col-xl-5 auth-panel">
-            <div class="auth-brand">
+            <div class="auth-brand auth-brand--compact">
                 <img src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
                 <span>Laundry care, made simple</span>
             </div>

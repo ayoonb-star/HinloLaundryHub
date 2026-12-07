@@ -94,7 +94,7 @@ if ($requestMethod === 'POST' && $errors === []) {
         <div class="col-lg-7 col-xl-6">
             <section class="card auth-panel">
                 <div class="card-body p-4 p-md-5">
-                    <div class="auth-brand">
+                    <div class="auth-brand auth-brand--compact">
                         <img src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
                         <span>Laundry care, made simple</span>
                     </div>

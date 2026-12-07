@@ -22,7 +22,7 @@ require_once dirname(__DIR__) . '/app/core/bootstrap.php';
                 <img src="/assets/images/hinlo-laundry-hub-logo.png" alt="Hinlo Laundry Hub">
                 <span>Laundry care, made simple</span>
             </div>
-            <h1 class="h3 mb-3">Hinlo Laundry Hub</h1>
+            <h1 class="h3 mb-3">Welcome</h1>
             <p class="text-secondary">Sign in to continue to your role-specific workspace.</p>
             <a class="btn btn-primary" href="/authentication/login.php">Centralized Login</a>
         </div>

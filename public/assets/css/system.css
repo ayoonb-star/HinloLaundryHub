@@ -261,10 +261,9 @@ h1, h2, h3, h4, h5, h6 {
 
 .admin-brand-logo {
     display: block;
-    width: 136px;
-    height: 70px;
+    width: 170px;
+    height: 96px;
     border-radius: .7rem;
-    background: #fff;
     object-fit: contain;
 }
 
@@ -273,13 +272,13 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .customer-brand-mark {
-    width: 116px;
-    height: 60px;
+    width: 150px;
+    height: 84px;
     padding: 3px;
     overflow: hidden;
     border: 0;
     border-radius: .7rem;
-    background: #fff;
+    background: transparent;
 }
 
 .customer-brand-mark img {
@@ -308,18 +307,25 @@ h1, h2, h3, h4, h5, h6 {
 
 .brand-mark {
     flex: 0 0 auto;
-    width: 136px !important;
-    height: 70px !important;
+    width: 170px !important;
+    height: 96px !important;
     border: 0 !important;
     border-radius: .7rem !important;
-    background: #fff url("/assets/images/hinlo-laundry-hub-logo.png") center / contain no-repeat !important;
+    background: url("/assets/images/hinlo-laundry-hub-logo.png") center / contain no-repeat !important;
     color: transparent !important;
     font-size: 0 !important;
 }
 
-.topbar .brand-mark + div > .fw-semibold,
-.sidebar-brand .brand-mark + div > .fw-semibold {
+.topbar .brand-mark + div > .fw-semibold {
     display: none;
+}
+
+.staff-brand-logo {
+    display: block;
+    flex: 0 0 auto;
+    width: 128px;
+    height: 72px;
+    object-fit: contain;
 }
 
 .app-sidebar {
@@ -438,9 +444,20 @@ h1, h2, h3, h4, h5, h6 {
 
 .auth-brand img {
     display: block;
-    width: min(100%, 240px);
-    height: 124px;
+    width: min(100%, 320px);
+    height: auto;
     object-fit: contain;
+}
+
+.auth-brand--compact {
+    gap: 0;
+    width: min(100%, 320px);
+    margin-inline: auto;
+}
+
+.auth-brand--compact img {
+    /* Compensate for the logo's transparent lower margin. */
+    margin-bottom: calc(12px - 14.9%);
 }
 
 .auth-brand span {
@@ -454,17 +471,22 @@ h1, h2, h3, h4, h5, h6 {
     }
 
     .customer-brand-mark {
-        width: 90px;
-        height: 48px;
+        width: 120px;
+        height: 68px;
     }
 
     .customer-brand-tagline {
         display: none;
     }
 
+    .admin-brand-logo {
+        width: 140px;
+        height: 79px;
+    }
+
     .brand-mark {
-        width: 104px !important;
-        height: 54px !important;
+        width: 140px !important;
+        height: 79px !important;
     }
 
     .auth-shell {
