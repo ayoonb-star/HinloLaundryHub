@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerPortalManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerLayout.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerPortalManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerLayout.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Customer']);
 
@@ -61,6 +61,14 @@ if (isset($_SESSION['customer_booking_flash']) && is_array($_SESSION['customer_b
         && is_string($flash['start_time'])
         && is_string($flash['end_time'])
         && is_string($flash['preferred_pickup_date'])
+        && (
+            !isset($flash['preferred_pickup_start_time'])
+            || is_string($flash['preferred_pickup_start_time'])
+        )
+        && (
+            !isset($flash['preferred_pickup_end_time'])
+            || is_string($flash['preferred_pickup_end_time'])
+        )
         && (
             !isset($flash['fragrance_name'])
             || $flash['fragrance_name'] === null
@@ -154,8 +162,8 @@ CustomerLayout::start($user, 'bookings', 'Booking History', 'Review your drop-of
                 <dt class="col-sm-3">Service/package</dt><dd class="col-sm-9"><?= e($confirmation['service_name']) ?></dd>
                 <dt class="col-sm-3">Estimated measure</dt><dd class="col-sm-9"><?= e($confirmation['measure']) ?> <?= $confirmation['pricing_mode'] === 'PerKilogram' ? 'kg' : 'item(s)' ?></dd>
                 <dt class="col-sm-3">Rate and estimate</dt><dd class="col-sm-9">₱<?= e($confirmation['unit_price']) ?> / <?= $confirmation['pricing_mode'] === 'PerKilogram' ? 'kg' : 'item' ?> · Total: <strong>₱<?= e($confirmation['estimated_total']) ?></strong></dd>
-                <dt class="col-sm-3">Drop-off</dt><dd class="col-sm-9"><?= e($confirmation['slot_date']) ?> · <?= e($confirmation['slot_code']) ?> (<?= e(substr($confirmation['start_time'], 0, 5)) ?>–<?= e(substr($confirmation['end_time'], 0, 5)) ?>)</dd>
-                <dt class="col-sm-3">Preferred pick-up</dt><dd class="col-sm-9"><?= e($confirmation['preferred_pickup_date']) ?> <span class="text-secondary">(subject to Staff confirmation)</span></dd>
+                <dt class="col-sm-3">Drop-off</dt><dd class="col-sm-9"><?= e($confirmation['slot_date']) ?> · <?= e(PickupSchedule::formatWindow($confirmation['start_time'], $confirmation['end_time'])) ?></dd>
+                <dt class="col-sm-3">Preferred pick-up</dt><dd class="col-sm-9"><?= e($confirmation['preferred_pickup_date']) ?> · <?= e(PickupSchedule::formatWindow($confirmation['preferred_pickup_start_time'] ?? null, $confirmation['preferred_pickup_end_time'] ?? null)) ?> <span class="text-secondary">(subject to Staff confirmation)</span></dd>
                 <?php if ($confirmation['fragrance_name'] !== null && $confirmation['fragrance_name'] !== ''): ?>
                     <dt class="col-sm-3">Fragrance</dt><dd class="col-sm-9"><?= e($confirmation['fragrance_name']) ?></dd>
                 <?php endif; ?>
@@ -213,8 +221,8 @@ CustomerLayout::start($user, 'bookings', 'Booking History', 'Review your drop-of
             </div>
             <dl class="row mt-3 mb-4">
                 <dt class="col-sm-3">Service type</dt><dd class="col-sm-9"><?= e($detail['service_type']) ?></dd>
-                <dt class="col-sm-3">Drop-off date</dt><dd class="col-sm-9"><?= e($detail['slot_date']) ?>, <?= e($detail['slot_code']) ?></dd>
-                <dt class="col-sm-3">Preferred pick-up</dt><dd class="col-sm-9"><?= e($detail['preferred_pickup_date'] ?? 'Not recorded') ?> <span class="text-secondary">(subject to Staff confirmation)</span></dd>
+                <dt class="col-sm-3">Drop-off date and time</dt><dd class="col-sm-9"><?= e($detail['slot_date']) ?> · <?= e(PickupSchedule::formatWindow($detail['start_time'], $detail['end_time'])) ?></dd>
+                <dt class="col-sm-3">Preferred pick-up</dt><dd class="col-sm-9"><?= e($detail['preferred_pickup_date'] ?? 'Not recorded') ?> · <?= e(PickupSchedule::formatWindow($detail['preferred_pickup_start_time'] ?? null, $detail['preferred_pickup_end_time'] ?? null)) ?> <span class="text-secondary">(subject to Staff confirmation)</span></dd>
                 <dt class="col-sm-3">Submitted</dt><dd class="col-sm-9"><?= e($detail['created_at']) ?></dd>
                 <dt class="col-sm-3">Last updated</dt><dd class="col-sm-9"><?= e($detail['updated_at']) ?></dd>
                 <?php if ($detail['notes'] !== null && trim((string) $detail['notes']) !== ''): ?>
@@ -275,8 +283,8 @@ CustomerLayout::start($user, 'bookings', 'Booking History', 'Review your drop-of
                         <?php foreach ($bookings as $booking): ?>
                             <tr>
                                 <td><?= e($booking['booking_number']) ?></td>
-                                <td><?= e($booking['slot_date']) ?><br><span class="small text-secondary"><?= e($booking['slot_code']) ?></span></td>
-                                <td><?= e($booking['preferred_pickup_date'] ?? 'Not recorded') ?><br><span class="small text-secondary">Subject to Staff confirmation</span></td>
+                                <td><?= e($booking['slot_date']) ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?></span></td>
+                                <td><?= e($booking['preferred_pickup_date'] ?? 'Not recorded') ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($booking['preferred_pickup_start_time'] ?? null, $booking['preferred_pickup_end_time'] ?? null)) ?> · Subject to Staff confirmation</span></td>
                                 <td><span class="badge <?= e($statusClasses[$booking['status']] ?? 'text-bg-secondary') ?>"><?= e($booking['status']) ?></span></td>
                                 <td class="text-break"><?= e($booking['quote_summary'] ?? 'Estimate unavailable') ?></td>
                                 <td><a class="btn btn-sm btn-outline-primary" href="/customer/bookings.php?<?= e(http_build_query(array_merge(array_filter($filters, static fn ($value) => $value !== ''), ['view' => $booking['id']]), '', '&', PHP_QUERY_RFC3986)) ?>">Details</a></td>

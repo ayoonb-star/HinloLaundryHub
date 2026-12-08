@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffPaymentManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffPaymentManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Staff']);
 
@@ -515,9 +515,9 @@ if ($detail !== null) {
                         <div><?= e($formatDateTime($detail['created_at'])) ?></div>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="detail-label">Customer's requested pick-up date</div>
+                        <div class="detail-label">Customer's requested pick-up</div>
                         <div><?= $detail['preferred_pickup_date'] === null ? 'Not recorded' : e($detail['preferred_pickup_date']) ?></div>
-                        <small class="text-secondary">Subject to Staff confirmation</small>
+                        <small class="text-secondary"><?= e(PickupSchedule::formatWindow($detail['preferred_pickup_start_time'] ?? null, $detail['preferred_pickup_end_time'] ?? null)) ?> · Subject to Staff confirmation</small>
                     </div>
                 </div>
 

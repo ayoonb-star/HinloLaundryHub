@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS `users` (
     `password_hash` VARCHAR(255) NOT NULL,
     `role` ENUM('Administrator', 'Staff', 'Customer') NOT NULL,
     `status` ENUM('Active', 'Inactive', 'Suspended') NOT NULL DEFAULT 'Active',
+    `email_verified_at` DATETIME NULL,
+    `terms_accepted_at` DATETIME NULL,
     `last_login_at` DATETIME NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -20,6 +22,32 @@ CREATE TABLE IF NOT EXISTS `users` (
     UNIQUE KEY `uq_users_username` (`username`),
     UNIQUE KEY `uq_users_email` (`email`),
     KEY `idx_users_role_status` (`role`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `authentication_tokens` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `purpose` ENUM('verification', 'reset', 'remember') NOT NULL,
+    `token_hash` CHAR(64) NOT NULL,
+    `expires_at` DATETIME NOT NULL,
+    `used_at` DATETIME NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_authentication_tokens_hash` (`purpose`, `token_hash`),
+    KEY `idx_authentication_tokens_lookup` (`user_id`, `purpose`, `expires_at`, `used_at`),
+    CONSTRAINT `fk_authentication_tokens_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `login_attempts` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `identifier_hash` CHAR(64) NOT NULL,
+    `ip_hash` CHAR(64) NOT NULL,
+    `attempted_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_login_attempts_identifier_time` (`identifier_hash`, `attempted_at`),
+    KEY `idx_login_attempts_ip_time` (`ip_hash`, `attempted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `customer_profiles` (
@@ -168,6 +196,7 @@ CREATE TABLE IF NOT EXISTS `bookings` (
     `customer_id` BIGINT UNSIGNED NOT NULL,
     `booking_slot_id` BIGINT UNSIGNED NOT NULL,
     `preferred_pickup_date` DATE NULL,
+    `preferred_pickup_slot_type_id` BIGINT UNSIGNED NULL,
     `service_type` ENUM('Drop-off') NOT NULL DEFAULT 'Drop-off',
     `status` ENUM('Pending', 'Confirmed', 'Cancelled', 'Completed') NOT NULL DEFAULT 'Pending',
     `notes` TEXT NULL,
@@ -177,11 +206,15 @@ CREATE TABLE IF NOT EXISTS `bookings` (
     UNIQUE KEY `uq_bookings_number` (`booking_number`),
     KEY `idx_bookings_customer_status` (`customer_id`, `status`),
     KEY `idx_bookings_slot_status` (`booking_slot_id`, `status`),
+    KEY `idx_bookings_preferred_pickup_slot_type` (`preferred_pickup_slot_type_id`),
     CONSTRAINT `fk_bookings_customer`
         FOREIGN KEY (`customer_id`) REFERENCES `users` (`id`)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT `fk_bookings_slot`
         FOREIGN KEY (`booking_slot_id`) REFERENCES `booking_slots` (`id`)
+        ON UPDATE RESTRICT ON DELETE RESTRICT,
+    CONSTRAINT `fk_bookings_preferred_pickup_slot_type`
+        FOREIGN KEY (`preferred_pickup_slot_type_id`) REFERENCES `booking_slot_types` (`id`)
         ON UPDATE RESTRICT ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -273,6 +306,7 @@ CREATE TABLE IF NOT EXISTS `laundry_orders` (
     `payment_status` ENUM('Unpaid', 'Partial', 'Paid', 'Refunded') NOT NULL DEFAULT 'Unpaid',
     `received_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `preferred_pickup_date` DATE NULL,
+    `preferred_pickup_slot_type_id` BIGINT UNSIGNED NULL,
     `completed_at` DATETIME NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -283,6 +317,7 @@ CREATE TABLE IF NOT EXISTS `laundry_orders` (
     KEY `idx_laundry_orders_status_received` (`status`, `received_at`),
     KEY `idx_laundry_orders_creator` (`created_by`),
     KEY `idx_laundry_orders_preferred_pickup_date` (`preferred_pickup_date`),
+    KEY `idx_laundry_orders_preferred_pickup_slot_type` (`preferred_pickup_slot_type_id`),
     CONSTRAINT `chk_laundry_orders_total` CHECK (`total_amount` >= 0),
     CONSTRAINT `fk_laundry_orders_booking`
         FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`)
@@ -292,6 +327,9 @@ CREATE TABLE IF NOT EXISTS `laundry_orders` (
         ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT `fk_laundry_orders_creator`
         FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT `fk_laundry_orders_preferred_pickup_slot_type`
+        FOREIGN KEY (`preferred_pickup_slot_type_id`) REFERENCES `booking_slot_types` (`id`)
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

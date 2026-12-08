@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/WalkInOrderManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/WalkInOrderManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Staff']);
 
@@ -46,6 +46,7 @@ if (array_key_exists('customer_search', $_GET)) {
 $oldCustomerId = '';
 $oldCustomerName = '';
 $oldPreferredPickupDate = '';
+$oldPreferredPickupWindowId = '';
 $oldItems = [['service_id' => '', 'fragrance_id' => '', 'measure' => '']];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedCustomerId = $_POST['customer_id'] ?? null;
@@ -59,6 +60,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedPreferredPickupDate = $_POST['preferred_pickup_date'] ?? null;
     if (is_string($postedPreferredPickupDate)) {
         $oldPreferredPickupDate = $postedPreferredPickupDate;
+    }
+    $postedPreferredPickupWindowId = $_POST['preferred_pickup_slot_type_id'] ?? null;
+    if (is_string($postedPreferredPickupWindowId)) {
+        $oldPreferredPickupWindowId = $postedPreferredPickupWindowId;
     }
 
     $postedItems = $_POST['items'] ?? null;
@@ -94,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_POST['customer_id'] ?? null,
                     $_POST['customer_name'] ?? null,
                     $_POST['preferred_pickup_date'] ?? null,
+                    $_POST['preferred_pickup_slot_type_id'] ?? null,
                     $user['id'],
                     $_POST['items'] ?? null
                 );
@@ -139,10 +145,17 @@ if (!is_array($flash)) {
 }
 
 $catalog = ['services' => [], 'prices' => [], 'fragrances' => []];
+$pickupSchedule = [
+    'windows' => [],
+    'date' => '',
+    'is_morning' => false,
+    'minimum_date' => '',
+];
 $customerResults = [];
 $catalogUnavailable = false;
 try {
     $catalog = WalkInOrderManagement::catalog();
+    $pickupSchedule = WalkInOrderManagement::pickupScheduleOptions();
     if (mb_strlen($customerSearch, 'UTF-8') >= 2 && $errors === []) {
         $customerResults = WalkInOrderManagement::findCustomers($customerSearch);
     }
@@ -387,7 +400,7 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
             Walk-in order <strong><?= e($flash['order_number'] ?? '') ?></strong>
             for <strong><?= e($flash['customer_name'] ?? '') ?></strong> was created.
             Order total: <strong>₱<?= e($flash['total_amount'] ?? '') ?></strong>.
-            Customer's requested pick-up date: <strong><?= e($flash['preferred_pickup_date'] ?? '') ?></strong> (subject to Staff confirmation).
+            Customer's requested pick-up: <strong><?= e($flash['preferred_pickup_date'] ?? '') ?> · <?= e($flash['preferred_pickup_time_range'] ?? 'Time not recorded') ?></strong> (subject to Staff confirmation).
             Its status is Received and its payment status is Unpaid.
         </div>
     <?php endif; ?>
@@ -414,6 +427,9 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
 
     <?php if ($catalogUnavailable): ?>
         <div class="alert alert-warning" role="alert">Customer and catalog data could not be loaded. Order creation is unavailable.</div>
+    <?php endif; ?>
+    <?php if (!$catalogUnavailable && $pickupSchedule['windows'] === []): ?>
+        <div class="alert alert-warning" role="alert">Pick-up time windows are unavailable. Order creation is disabled until the shop schedule can be loaded.</div>
     <?php endif; ?>
 
     <section class="surface p-3 p-lg-4 mb-4" aria-labelledby="customer-search-heading">
@@ -446,7 +462,15 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
         <?php endif; ?>
     </section>
 
-    <form method="post" action="<?= e($postUrl) ?>" id="walk-in-order-form" novalidate>
+    <form
+        method="post"
+        action="<?= e($postUrl) ?>"
+        id="walk-in-order-form"
+        data-pickup-schedule
+        data-dropoff-date="<?= e($pickupSchedule['date']) ?>"
+        data-morning-dropoff="<?= $pickupSchedule['is_morning'] ? 'true' : 'false' ?>"
+        novalidate
+    >
         <?= csrfField() ?>
         <input type="hidden" name="form_nonce" value="<?= e($formNonce) ?>">
 
@@ -501,18 +525,41 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
                     </select>
                     <div class="form-text">Search above to add an existing Customer account to the list.</div>
                 </div>
-                <div class="col-12 col-lg-7">
+                <div class="col-12 col-lg-4">
                     <label class="form-label" for="preferred-pickup-date">Preferred pick-up date <span class="text-danger">*</span></label>
                     <input
                         class="form-control"
                         type="date"
                         id="preferred-pickup-date"
                         name="preferred_pickup_date"
-                        min="<?= e(date('Y-m-d')) ?>"
+                        data-pickup-date
+                        min="<?= e($pickupSchedule['minimum_date']) ?>"
                         value="<?= e($oldPreferredPickupDate) ?>"
                         required
                     >
-                    <div class="form-text">Customer's requested pick-up date, subject to Staff confirmation. It cannot be earlier than today.</div>
+                    <div class="form-text">Subject to Staff confirmation.</div>
+                </div>
+                <div class="col-12 col-lg-3">
+                    <label class="form-label" for="preferred-pickup-window">Preferred pick-up time <span class="text-danger">*</span></label>
+                    <select
+                        class="form-select"
+                        id="preferred-pickup-window"
+                        name="preferred_pickup_slot_type_id"
+                        data-pickup-window
+                        required
+                    >
+                        <option value="">Choose a pick-up window</option>
+                        <?php foreach ($pickupSchedule['windows'] as $window): ?>
+                            <option
+                                value="<?= e($window['id']) ?>"
+                                data-start-time="<?= e($window['start_time']) ?>"
+                                <?= $oldPreferredPickupWindowId === (string) $window['id'] ? 'selected' : '' ?>
+                            >
+                                <?= e(PickupSchedule::formatWindow((string) $window['start_time'], (string) $window['end_time'])) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="form-text">Morning walk-ins may request same-day afternoon or later; afternoon walk-ins start the next day.</div>
                 </div>
                 <div class="col-12 col-lg-5">
                     <div class="detail-note rounded-3 bg-light p-3 h-100">
@@ -550,7 +597,7 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
                 <button
                     class="btn btn-success btn-lg"
                     type="submit"
-                    <?= $availableServices === [] || $catalogUnavailable ? 'disabled' : '' ?>
+                    <?= $availableServices === [] || $catalogUnavailable || $pickupSchedule['windows'] === [] ? 'disabled' : '' ?>
                 >
                     <i class="bi bi-receipt me-1" aria-hidden="true"></i>Create Walk-in Order
                 </button>
@@ -563,6 +610,7 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
     </form>
 </main>
 <?php StaffLayout::end(); ?>
+<script src="/assets/js/pickup-schedule.js" defer></script>
 <script type="application/json" id="walk-in-price-map"><?= $priceMapJson ?></script>
 <script>
 (() => {

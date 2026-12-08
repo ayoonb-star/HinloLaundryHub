@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PickupSchedule.php';
 
 final class StaffBookingManagementException extends RuntimeException
 {
@@ -75,6 +76,7 @@ final class StaffBookingManagement
             'SELECT
                 b.id,
                 b.booking_number,
+                b.customer_id,
                 b.status,
                 b.created_at,
                 bs.slot_date,
@@ -115,6 +117,8 @@ final class StaffBookingManagement
                 b.status,
                 b.notes,
                 b.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 b.created_at,
                 b.updated_at,
                 bs.slot_date,
@@ -128,6 +132,8 @@ final class StaffBookingManagement
              INNER JOIN booking_slot_types AS bst ON bst.id = bs.slot_type_id
              INNER JOIN users AS u ON u.id = b.customer_id
              LEFT JOIN customer_profiles AS cp ON cp.user_id = u.id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = b.preferred_pickup_slot_type_id
              WHERE b.id = ?
              LIMIT 1'
         );
@@ -178,6 +184,7 @@ final class StaffBookingManagement
                     b.customer_id,
                     b.booking_number,
                     b.preferred_pickup_date,
+                    b.preferred_pickup_slot_type_id,
                     CONCAT_WS(\' \', NULLIF(cp.first_name, \'\'), NULLIF(cp.last_name, \'\')) AS customer_name
                  FROM bookings AS b
                  LEFT JOIN users AS u ON u.id = b.customer_id
@@ -248,6 +255,14 @@ final class StaffBookingManagement
 
             if ($update->rowCount() !== 1) {
                 throw new StaffBookingManagementException('The booking changed. Reload and try again.');
+            }
+
+            if ($action === 'cancel') {
+                self::ensureCancelledBookingReservationReleased(
+                    $pdo,
+                    (string) $booking['booking_slot_id'],
+                    (int) $slot['reserved_count']
+                );
             }
 
             if ($action === 'confirm') {
@@ -336,6 +351,46 @@ final class StaffBookingManagement
             $activeBookings < 1
             || $activeBookings > $capacity
             || $activeBookings !== $reservedCount
+        ) {
+            throw new StaffBookingManagementException('The booking slot reservation count is inconsistent. No change was made.');
+        }
+    }
+
+    private static function ensureCancelledBookingReservationReleased(
+        PDO $pdo,
+        string $slotId,
+        int $previousReservedCount
+    ): void {
+        $release = $pdo->prepare(
+            'UPDATE booking_slots
+             SET reserved_count = reserved_count - 1
+             WHERE id = ? AND reserved_count = ? AND reserved_count > 0'
+        );
+        $release->execute([$slotId, $previousReservedCount]);
+        $affectedRows = $release->rowCount();
+        if ($affectedRows === 1) {
+            return;
+        }
+        if ($affectedRows !== 0) {
+            throw new StaffBookingManagementException('The booking slot reservation count is inconsistent. No change was made.');
+        }
+
+        // Existing local installs may still have the legacy update trigger.
+        $counterQuery = $pdo->prepare('SELECT reserved_count FROM booking_slots WHERE id = ? FOR UPDATE');
+        $counterQuery->execute([$slotId]);
+        $currentReservedCount = $counterQuery->fetchColumn();
+
+        $countQuery = $pdo->prepare(
+            'SELECT COUNT(*) FROM bookings WHERE booking_slot_id = ? AND status IN (?, ?)'
+        );
+        $countQuery->execute([$slotId, 'Pending', 'Confirmed']);
+        $activeBookings = (int) $countQuery->fetchColumn();
+
+        if (
+            $currentReservedCount === false
+            || $previousReservedCount < 1
+            || (int) $currentReservedCount !== $previousReservedCount - 1
+            || $activeBookings !== $previousReservedCount - 1
         ) {
             throw new StaffBookingManagementException('The booking slot reservation count is inconsistent. No change was made.');
         }
@@ -440,9 +495,10 @@ final class StaffBookingManagement
                     status,
                     total_amount,
                     payment_status,
-                    preferred_pickup_date
+                    preferred_pickup_date,
+                    preferred_pickup_slot_type_id
                 )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $insertOrder->execute([
             $bookingId,
@@ -454,6 +510,7 @@ final class StaffBookingManagement
             self::centsToDecimal($totalCents),
             'Unpaid',
             $booking['preferred_pickup_date'],
+            $booking['preferred_pickup_slot_type_id'],
         ]);
         $orderId = (string) $pdo->lastInsertId();
 

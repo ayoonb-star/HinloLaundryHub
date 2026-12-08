@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffLaundryQueue.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffLaundryQueue.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Staff']);
 
@@ -603,7 +603,7 @@ $lastResult = min($page * $perPage, $totalRows);
                                 <td><?= e($formatMoney($order['total_amount'])) ?></td>
                                 <td><span class="badge <?= e($rowPaymentClass) ?>"><?= e($order['payment_status']) ?></span></td>
                                 <td><?= e($formatDateTime($order['created_at'])) ?></td>
-                                <td><?= $order['preferred_pickup_date'] === null ? 'Not recorded' : e($order['preferred_pickup_date']) ?><br><span class="small text-secondary">Subject to Staff confirmation</span></td>
+                                <td><?= $order['preferred_pickup_date'] === null ? 'Not recorded' : e($order['preferred_pickup_date']) ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($order['preferred_pickup_start_time'] ?? null, $order['preferred_pickup_end_time'] ?? null)) ?> · Subject to Staff confirmation</span></td>
                                 <td class="text-end">
                                     <a class="btn btn-sm btn-outline-primary" href="<?= e($detailLink) ?>">View details</a>
                                 </td>

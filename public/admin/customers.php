@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminCustomerManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminCustomerManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $administrator = RoleMiddleware::requireRole(['Administrator']);
 header('X-Content-Type-Options: nosniff');
@@ -198,7 +198,7 @@ adminPageHeader('Customer Management', 'customers', $administrator);
                 <h3 class="h5">Booking history</h3>
                 <?php if ($bookingHistory === []): ?><p class="text-secondary mb-0">No bookings recorded.</p><?php else: ?>
                     <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Reference</th><th>Slot</th><th>Categories</th><th>Status</th></tr></thead><tbody>
-                    <?php foreach ($bookingHistory as $booking): ?><tr><td><?= e($booking['booking_number']) ?></td><td><?= e($booking['slot_date'] . ' ' . $booking['slot_code']) ?></td><td><?= e($booking['item_summary'] ?? 'Not specified') ?></td><td><?= e($booking['status']) ?></td></tr><?php endforeach; ?>
+                    <?php foreach ($bookingHistory as $booking): ?><tr><td><?= e($booking['booking_number']) ?></td><td><?= e($booking['slot_date']) ?> · <?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?></td><td><?= e($booking['item_summary'] ?? 'Not specified') ?></td><td><?= e($booking['status']) ?></td></tr><?php endforeach; ?>
                     </tbody></table></div>
                 <?php endif; ?>
             </section>

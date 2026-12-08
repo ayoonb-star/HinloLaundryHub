@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/core/Environment.php';
+
 return [
-    'host' => getenv('DB_HOST') ?: '127.0.0.1',
-    'port' => getenv('DB_PORT') ?: '3306',
-    'database' => getenv('DB_NAME') ?: 'hinlo_laundry_hub_db',
-    'username' => getenv('DB_USER') ?: 'root',
-    'password' => getenv('DB_PASSWORD') ?: '',
+    'host' => Environment::get('DB_HOST') ?: '127.0.0.1',
+    'port' => Environment::get('DB_PORT') ?: '3306',
+    'database' => Environment::get('DB_NAME') ?: 'hinlo_laundry_hub_db',
+    'username' => Environment::get('DB_USER') ?: 'root',
+    'password' => Environment::get('DB_PASSWORD'),
     'charset' => 'utf8mb4',
 ];

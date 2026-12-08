@@ -7,10 +7,10 @@ if (!isset($catalogEntity) || !in_array($catalogEntity, ['services', 'categories
     exit('Not found.');
 }
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminCatalogManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminCatalogManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $administrator = RoleMiddleware::requireRole(['Administrator']);
 header('X-Content-Type-Options: nosniff');

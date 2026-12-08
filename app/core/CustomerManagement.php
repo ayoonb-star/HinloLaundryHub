@@ -37,8 +37,12 @@ final class CustomerManagement
         mixed $rawLastName,
         mixed $rawPhone,
         mixed $rawPassword,
-        mixed $rawConfirmation
+        mixed $rawConfirmation,
+        mixed $rawConsent = null
     ): string {
+        if ($rawConsent !== true && $rawConsent !== '1') {
+            throw new CustomerManagementException('You must accept the Terms and Conditions and Privacy Policy.');
+        }
         $input = self::validateRegistration(
             $rawUsername,
             $rawEmail,
@@ -71,8 +75,8 @@ final class CustomerManagement
             }
 
             $insertUser = $pdo->prepare(
-                'INSERT INTO users (username, email, password_hash, role, status)
-                 VALUES (?, ?, ?, ?, ?)'
+                'INSERT INTO users (username, email, password_hash, role, status, email_verified_at, terms_accepted_at)
+                 VALUES (?, ?, ?, ?, ?, NULL, NOW())'
             );
             $insertUser->execute([
                 $input['username'],

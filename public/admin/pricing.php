@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminCatalogManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminCatalogManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $administrator = RoleMiddleware::requireRole(['Administrator']);
 header('X-Content-Type-Options: nosniff');
@@ -151,7 +151,7 @@ adminPageHeader('Pricing Management', 'pricing', $administrator);
 
 <section class="admin-surface p-3 p-lg-4 mb-4">
     <h2 class="h5">Add service price</h2>
-    <p class="small text-secondary">Choose General pricing or a category-specific override. Category-specific prices take precedence; the database trigger maintains category_scope_id.</p>
+    <p class="small text-secondary">Choose General pricing or a category-specific override. Category-specific prices take precedence; the application maintains category_scope_id.</p>
     <?php if ($services === []): ?>
         <p class="text-secondary mb-0">No active services are available for pricing.</p>
     <?php else: ?>

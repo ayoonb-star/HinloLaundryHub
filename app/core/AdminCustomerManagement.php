@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PickupSchedule.php';
 require_once __DIR__ . '/AdminAuditLog.php';
 require_once dirname(__DIR__) . '/helpers/validation.php';
 
@@ -80,7 +81,7 @@ final class AdminCustomerManagement
     {
         $query = Database::connection()->prepare(
             'SELECT b.id, b.booking_number, b.status, b.created_at,
-                    bs.slot_date, bst.slot_code, items.item_summary
+                    bs.slot_date, bst.start_time, bst.end_time, items.item_summary
              FROM bookings AS b
              INNER JOIN booking_slots AS bs ON bs.id = b.booking_slot_id
              INNER JOIN booking_slot_types AS bst ON bst.id = bs.slot_type_id

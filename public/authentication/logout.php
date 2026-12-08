@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
 
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
@@ -20,5 +20,12 @@ if (!is_string($submittedToken) || !verifyCsrfToken($submittedToken)) {
 }
 
 destroySecureSession();
+setcookie('HINLOREMEMBER', '', [
+    'expires' => time() - 42000,
+    'path' => '/',
+    'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
 header('Location: /authentication/login.php', true, 303);
 exit;

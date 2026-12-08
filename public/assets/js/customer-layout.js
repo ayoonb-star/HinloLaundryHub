@@ -161,35 +161,4 @@ document.addEventListener('DOMContentLoaded', () => {
         updateEstimate();
     }
 
-    const slotSelect = document.getElementById('slot_id');
-    const pickupDateInput = document.getElementById('pickup_date');
-    if (slotSelect && pickupDateInput) {
-        const updatePickupDateMinimum = () => {
-            const selectedSlot = slotSelect.options[slotSelect.selectedIndex];
-            const dropoffDate = selectedSlot ? selectedSlot.dataset.slotDate : '';
-            if (!dropoffDate) {
-                pickupDateInput.removeAttribute('min');
-                pickupDateInput.setCustomValidity('');
-                return;
-            }
-
-            const parts = dropoffDate.split('-').map(Number);
-            const minimum = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1));
-            const minimumDate = [
-                minimum.getUTCFullYear(),
-                String(minimum.getUTCMonth() + 1).padStart(2, '0'),
-                String(minimum.getUTCDate()).padStart(2, '0'),
-            ].join('-');
-            pickupDateInput.min = minimumDate;
-            pickupDateInput.setCustomValidity(
-                pickupDateInput.value && pickupDateInput.value <= dropoffDate
-                    ? 'Preferred pick-up date must be after the selected drop-off date.'
-                    : ''
-            );
-        };
-
-        slotSelect.addEventListener('change', updatePickupDateMinimum);
-        pickupDateInput.addEventListener('change', updatePickupDateMinimum);
-        updatePickupDateMinimum();
-    }
 });

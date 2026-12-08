@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PickupSchedule.php';
 
 final class AdminDashboardManagement
 {
@@ -52,7 +53,7 @@ final class AdminDashboardManagement
         $query = Database::connection()->prepare(
             'SELECT b.id, b.booking_number, b.status, b.created_at,
                     u.username, cp.first_name, cp.last_name,
-                    bs.slot_date, bst.slot_code
+                   bs.slot_date, bst.start_time, bst.end_time
              FROM bookings AS b
              INNER JOIN users AS u ON u.id = b.customer_id
              LEFT JOIN customer_profiles AS cp ON cp.user_id = u.id

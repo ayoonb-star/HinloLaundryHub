@@ -375,10 +375,10 @@ final class AdminCatalogManagement
 
             $insert = $pdo->prepare(
                 'INSERT INTO service_prices
-                    (service_id, laundry_category_id, price, effective_from)
-                 VALUES (?, ?, ?, ?)'
+                    (service_id, laundry_category_id, category_scope_id, price, effective_from)
+                 VALUES (?, ?, ?, ?, ?)'
             );
-            $insert->execute([$serviceId, $categoryId, $price, $effectiveFrom]);
+            $insert->execute([$serviceId, $categoryId, $scopeId, $price, $effectiveFrom]);
             $priceId = $pdo->lastInsertId();
             if (!is_string($priceId) || $priceId === '' || $priceId === '0') {
                 throw new RuntimeException('The service price ID could not be determined.');
@@ -414,19 +414,31 @@ final class AdminCatalogManagement
         $pdo = Database::connection();
         $pdo->beginTransaction();
         try {
-            $query = $pdo->prepare('SELECT price, is_active FROM service_prices WHERE id = ? FOR UPDATE');
+            $query = $pdo->prepare(
+                'SELECT price, is_active, laundry_category_id, category_scope_id
+                 FROM service_prices
+                 WHERE id = ?
+                 FOR UPDATE'
+            );
             $query->execute([$id]);
             $current = $query->fetch();
             if ($current === false) {
                 throw new AdminCatalogManagementException('Service price not found.');
             }
-            if ((string) $current['price'] === $price && (int) $current['is_active'] === $active) {
+            $expectedScopeId = (string) ($current['laundry_category_id'] ?? '0');
+            if (
+                (string) $current['price'] === $price
+                && (int) $current['is_active'] === $active
+                && (string) $current['category_scope_id'] === $expectedScopeId
+            ) {
                 $pdo->commit();
                 return false;
             }
 
             $update = $pdo->prepare(
-                'UPDATE service_prices SET price = ?, is_active = ? WHERE id = ?'
+                'UPDATE service_prices
+                 SET price = ?, is_active = ?, category_scope_id = COALESCE(laundry_category_id, 0)
+                 WHERE id = ?'
             );
             $update->execute([$price, $active, $id]);
             if ($update->rowCount() !== 1) {

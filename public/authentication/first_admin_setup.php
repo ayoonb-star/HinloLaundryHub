@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
 
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');

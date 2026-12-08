@@ -16,7 +16,7 @@ function adminMoney(mixed $value): string
     return '$' . $whole . '.' . $fraction;
 }
 
-function adminPageHeader(string $title, string $activePage, array $administrator): void
+function adminPageNavigation(string $activePage): void
 {
     $links = [
         'dashboard' => ['Dashboard', '/admin/dashboard.php'],
@@ -26,9 +26,19 @@ function adminPageHeader(string $title, string $activePage, array $administrator
         'pricing' => ['Pricing', '/admin/pricing.php'],
         'fragrances' => ['Fragrances', '/admin/fragrances.php'],
         'reports' => ['Reports', '/admin/reports.php'],
-        'settings' => ['Settings', '/admin/settings.php'],
         'activity_logs' => ['Activity Logs', '/admin/activity_logs.php'],
     ];
+    ?>
+    <nav class="admin-nav mt-3" aria-label="Administrator navigation">
+        <?php foreach ($links as $key => [$label, $href]): ?>
+            <a class="<?= $activePage === $key ? 'active fw-semibold' : '' ?>" href="<?= e($href) ?>" <?= $activePage === $key ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
+        <?php endforeach; ?>
+    </nav>
+    <?php
+}
+
+function adminPageHeader(string $title, string $activePage, array $administrator): void
+{
     ?>
     <!doctype html>
     <html lang="en">
@@ -41,9 +51,6 @@ function adminPageHeader(string $title, string $activePage, array $administrator
             body { background: #f3f6fa; color: #17283f; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
             .admin-topbar, .admin-surface { background: #fff; border: 1px solid #e6ebf1; border-radius: 1rem; box-shadow: 0 8px 26px rgba(23, 40, 63, .045); }
             .admin-topbar { position: sticky; top: .75rem; z-index: 1020; }
-            .admin-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
-            .admin-nav a { color: #43536b; text-decoration: none; padding: .4rem .65rem; border-radius: .5rem; }
-            .admin-nav a:hover, .admin-nav a.active { background: #e8f2f5; color: #0c5965; }
             .metric-card { height: 100%; background: #fff; border: 1px solid #e6ebf1; border-radius: .9rem; }
             .metric-label { color: #748197; font-size: .86rem; }
             .metric-value { font-size: 1.65rem; font-weight: 750; line-height: 1.2; }
@@ -51,6 +58,7 @@ function adminPageHeader(string $title, string $activePage, array $administrator
             @media (max-width: 575.98px) { .admin-title { font-size: 1.45rem; } }
         </style>
         <link href="/assets/css/system.css" rel="stylesheet">
+        <link href="/assets/css/admin-navigation.css" rel="stylesheet">
     </head>
     <body>
     <header class="admin-topbar container-fluid p-3 p-lg-4 mt-3">
@@ -67,11 +75,7 @@ function adminPageHeader(string $title, string $activePage, array $administrator
                 <button class="btn btn-outline-danger btn-sm" type="submit">Log out</button>
             </form>
         </div>
-        <nav class="admin-nav mt-3" aria-label="Administrator navigation">
-            <?php foreach ($links as $key => [$label, $href]): ?>
-                <a class="<?= $activePage === $key ? 'active fw-semibold' : '' ?>" href="<?= e($href) ?>" <?= $activePage === $key ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
-            <?php endforeach; ?>
-        </nav>
+        <?php adminPageNavigation($activePage); ?>
     </header>
     <main class="container-fluid px-3 px-lg-4 py-4">
         <h1 class="admin-title h2 mb-4"><?= e($title) ?></h1>

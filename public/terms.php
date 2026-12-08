@@ -1,0 +1,3 @@
+<?php
+declare(strict_types=1);
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Terms and Conditions | Hinlo Laundry Hub</title><link href="/assets/css/system.css" rel="stylesheet"></head><body class="auth-page"><main class="container py-5"><div class="card auth-panel p-4"><h1 class="h3">Terms and Conditions</h1><p>By creating an account, you agree to use Hinlo Laundry Hub lawfully and provide accurate account and booking information.</p><p>Bookings are subject to availability and the shop's service policies.</p><a href="/authentication/register.php">Back to Create Account</a></div></main></body></html>

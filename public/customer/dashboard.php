@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerPortalManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerNotificationManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerBookingManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerPortalManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerNotificationManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerBookingManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Customer']);
 
@@ -121,7 +121,7 @@ CustomerLayout::start(
         <?php else: ?>
             <?php $nextSlot = $availableSlots[0]; ?>
             <strong><?= e(date('D, M j', strtotime((string) $nextSlot['slot_date']))) ?></strong>
-            <span><?= e($nextSlot['slot_code']) ?> · <?= e(substr((string) $nextSlot['start_time'], 0, 5)) ?>–<?= e(substr((string) $nextSlot['end_time'], 0, 5)) ?></span>
+            <span><?= e(PickupSchedule::formatWindow((string) $nextSlot['start_time'], (string) $nextSlot['end_time'])) ?></span>
             <span class="customer-slot-capacity"><?= e($nextSlot['remaining_capacity']) ?> spots remaining</span>
         <?php endif; ?>
     </div>
@@ -230,12 +230,13 @@ CustomerLayout::start(
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table table-sm align-middle mb-0">
-                                <thead><tr><th>Reference</th><th>Drop-off</th><th>Status</th></tr></thead>
+                                <thead><tr><th>Reference</th><th>Drop-off</th><th>Preferred pick-up</th><th>Status</th></tr></thead>
                                 <tbody>
                                     <?php foreach ($recentBookings as $booking): ?>
                                         <tr>
                                             <td><a href="/customer/bookings.php?view=<?= e($booking['id']) ?>"><?= e($booking['booking_number']) ?></a></td>
-                                            <td><?= e($booking['slot_date']) ?><br><span class="small text-secondary"><?= e($booking['slot_code']) ?></span></td>
+                                            <td><?= e($booking['slot_date']) ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?></span></td>
+                                            <td><?= e($booking['preferred_pickup_date'] ?? 'Not recorded') ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($booking['preferred_pickup_start_time'] ?? null, $booking['preferred_pickup_end_time'] ?? null)) ?></span></td>
                                             <td><?= e($booking['status']) ?></td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -258,12 +259,13 @@ CustomerLayout::start(
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table table-sm align-middle mb-0">
-                                <thead><tr><th>Order</th><th>Received</th><th>Status</th></tr></thead>
+                                <thead><tr><th>Order</th><th>Received</th><th>Preferred pick-up</th><th>Status</th></tr></thead>
                                 <tbody>
                                     <?php foreach ($recentOrders as $order): ?>
                                         <tr>
                                             <td><a href="/customer/order_tracking.php?view=<?= e($order['id']) ?>"><?= e($order['order_number']) ?></a></td>
                                             <td><?= e($order['received_at']) ?></td>
+                                            <td><?= e($order['preferred_pickup_date'] ?? 'Not recorded') ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($order['preferred_pickup_start_time'] ?? null, $order['preferred_pickup_end_time'] ?? null)) ?></span></td>
                                             <td><?= e($order['status']) ?></td>
                                         </tr>
                                     <?php endforeach; ?>

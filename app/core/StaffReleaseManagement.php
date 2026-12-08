@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PickupSchedule.php';
 
 class StaffReleaseManagementException extends RuntimeException
 {
@@ -104,6 +105,8 @@ final class StaffReleaseManagement
                 o.completed_at,
                 o.created_at,
                 o.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 COALESCE(
                     NULLIF(o.customer_name_snapshot, \'\'),
                     CONCAT_WS(\' \', NULLIF(cp.first_name, \'\'), NULLIF(cp.last_name, \'\'))
@@ -121,6 +124,8 @@ final class StaffReleaseManagement
                 END AS has_overpayment
              FROM laundry_orders AS o
              LEFT JOIN bookings AS b ON b.id = o.booking_id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = o.preferred_pickup_slot_type_id
              LEFT JOIN users AS u ON u.id = o.customer_id AND u.role = \'Customer\'
              LEFT JOIN customer_profiles AS cp ON cp.user_id = u.id
              LEFT JOIN (
@@ -158,6 +163,8 @@ final class StaffReleaseManagement
                 o.completed_at,
                 o.created_at,
                 o.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 COALESCE(
                     NULLIF(o.customer_name_snapshot, \'\'),
                     CONCAT_WS(\' \', NULLIF(cp.first_name, \'\'), NULLIF(cp.last_name, \'\'))
@@ -175,6 +182,8 @@ final class StaffReleaseManagement
                 END AS has_overpayment
              FROM laundry_orders AS o
              LEFT JOIN bookings AS b ON b.id = o.booking_id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = o.preferred_pickup_slot_type_id
              LEFT JOIN users AS u ON u.id = o.customer_id AND u.role = \'Customer\'
              LEFT JOIN customer_profiles AS cp ON cp.user_id = u.id
              LEFT JOIN (

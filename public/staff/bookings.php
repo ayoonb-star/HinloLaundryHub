@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffBookingManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffBookingManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Staff']);
 
@@ -104,8 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!is_string($action)) {
                 throw new StaffBookingManagementException('Select a valid booking action.');
             }
-            if ($action === 'cancel' && ($_POST['confirm_cancel'] ?? null) !== 'yes') {
-                throw new StaffBookingManagementException('Confirm the cancellation before submitting.');
+            if ($action === 'cancel' && ($_POST['cancel_confirmation'] ?? null) !== 'yes') {
+                throw new StaffBookingManagementException('Confirm the cancellation using the confirmation dialog.');
             }
 
             StaffBookingManagement::transition($bookingId, $action, $user['id']);
@@ -259,14 +259,6 @@ $formatDate = static function (?string $value): string {
     }
     $timestamp = strtotime($value);
     return $timestamp === false ? $value : date('M j, Y', $timestamp);
-};
-
-$formatTime = static function (?string $value): string {
-    if ($value === null || $value === '') {
-        return 'Unavailable';
-    }
-    $timestamp = strtotime($value);
-    return $timestamp === false ? $value : date('g:i A', $timestamp);
 };
 
 ?>
@@ -435,13 +427,14 @@ $formatTime = static function (?string $value): string {
                         <div><?= e($formatDate($detail['slot_date'])) ?></div>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="detail-label">Preferred pick-up date</div>
+                        <div class="detail-label">Preferred pick-up date and time</div>
                         <div><?= $detail['preferred_pickup_date'] === null ? 'Not provided' : e($formatDate($detail['preferred_pickup_date'])) ?></div>
+                        <div><?= e(PickupSchedule::formatWindow($detail['preferred_pickup_start_time'] ?? null, $detail['preferred_pickup_end_time'] ?? null)) ?></div>
                         <small class="text-secondary">Customer request; subject to Staff confirmation.</small>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="detail-label">Time slot</div>
-                        <div><?= e($detail['slot_code']) ?> (<?= e($formatTime($detail['start_time'])) ?>–<?= e($formatTime($detail['end_time'])) ?>)</div>
+                        <div class="detail-label">Drop-off time</div>
+                        <div><?= e(PickupSchedule::formatWindow($detail['start_time'], $detail['end_time'])) ?></div>
                     </div>
                     <div class="col-6 col-lg-3">
                         <div class="detail-label">Date created</div>
@@ -515,16 +508,17 @@ $formatTime = static function (?string $value): string {
                                 </button>
                             </form>
                         <?php endif; ?>
-                        <form method="post" action="<?= e($actionUrl) ?>" class="d-flex align-items-center gap-2">
-                            <?= csrfField() ?>
-                            <input type="hidden" name="booking_id" value="<?= e($detail['id']) ?>">
-                            <input type="hidden" name="action" value="cancel">
-                            <label class="form-check mb-0">
-                                <input class="form-check-input" type="checkbox" name="confirm_cancel" value="yes" required>
-                                <span class="form-check-label small">Confirm cancellation</span>
-                            </label>
-                            <button class="btn btn-outline-danger" type="submit">Cancel booking</button>
-                        </form>
+                        <button
+                            class="btn btn-outline-danger"
+                            type="button"
+                            data-bs-toggle="modal"
+                            data-bs-target="#cancelBookingModal"
+                            data-booking-id="<?= e($detail['id']) ?>"
+                            data-booking-reference="<?= e($detail['booking_number']) ?>"
+                            data-customer="<?= e($detail['customer_id'] . ' — ' . $detailName) ?>"
+                            data-booking-date="<?= e($formatDate($detail['slot_date'])) ?>"
+                            data-time-slot="<?= e(PickupSchedule::formatWindow($detail['start_time'], $detail['end_time'])) ?>"
+                        >Cancel booking</button>
                     </div>
                 <?php endif; ?>
             <?php endif; ?>
@@ -608,8 +602,7 @@ $formatTime = static function (?string $value): string {
                                 <td><?= e($displayName($booking)) ?></td>
                                 <td><?= e($formatDate($booking['slot_date'])) ?></td>
                                 <td>
-                                    <div><?= e($booking['slot_code']) ?></div>
-                                    <small class="text-secondary"><?= e($formatTime($booking['start_time'])) ?>–<?= e($formatTime($booking['end_time'])) ?></small>
+                                    <div><?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?></div>
                                 </td>
                                 <td><span class="badge <?= e($rowStatusClass) ?>"><?= e($booking['status']) ?></span></td>
                                 <td><?= e($formatDate($booking['created_at'])) ?></td>
@@ -625,16 +618,17 @@ $formatTime = static function (?string $value): string {
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($booking['status'] === 'Pending' || $booking['status'] === 'Confirmed'): ?>
-                                            <form method="post" action="<?= e($actionUrl) ?>" class="d-inline-flex align-items-center gap-1 m-0">
-                                                <?= csrfField() ?>
-                                                <input type="hidden" name="booking_id" value="<?= e($booking['id']) ?>">
-                                                <input type="hidden" name="action" value="cancel">
-                                                <label class="form-check d-inline-flex align-items-center gap-1 mb-0">
-                                                    <input class="form-check-input" type="checkbox" name="confirm_cancel" value="yes" required aria-label="Confirm cancellation">
-                                                    <span class="small">Confirm</span>
-                                                </label>
-                                                <button class="btn btn-sm btn-outline-danger" type="submit">Cancel</button>
-                                            </form>
+                                            <button
+                                                class="btn btn-sm btn-outline-danger"
+                                                type="button"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#cancelBookingModal"
+                                                data-booking-id="<?= e($booking['id']) ?>"
+                                                data-booking-reference="<?= e($booking['booking_number']) ?>"
+                                                data-customer="<?= e($booking['customer_id'] . ' — ' . $displayName($booking)) ?>"
+                                                data-booking-date="<?= e($formatDate($booking['slot_date'])) ?>"
+                                                data-time-slot="<?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?>"
+                                            >Cancel</button>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -669,6 +663,79 @@ $formatTime = static function (?string $value): string {
             <?php endif; ?>
         <?php endif; ?>
     </section>
+    <div class="modal fade" id="cancelBookingModal" tabindex="-1" aria-labelledby="cancelBookingModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="cancelBookingModalTitle">Cancel booking</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="fw-semibold">Are you sure you want to cancel this booking?</p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th scope="col">Booking</th>
+                                    <th scope="col">Customer</th>
+                                    <th scope="col">Booking Date</th>
+                                    <th scope="col">Time Slot</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td id="cancelBookingReference"></td>
+                                    <td id="cancelBookingCustomer"></td>
+                                    <td id="cancelBookingDate"></td>
+                                    <td id="cancelBookingTimeSlot"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Booking</button>
+                    <form method="post" action="<?= e($actionUrl) ?>" id="cancelBookingForm" class="m-0">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="booking_id" id="cancelBookingId" value="">
+                        <input type="hidden" name="action" value="cancel">
+                        <input type="hidden" name="cancel_confirmation" value="yes">
+                        <button type="submit" class="btn btn-danger">Yes, Cancel Booking</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        (() => {
+            const modal = document.getElementById('cancelBookingModal');
+            const bookingId = document.getElementById('cancelBookingId');
+
+            if (!(modal instanceof HTMLElement) || !(bookingId instanceof HTMLInputElement)) {
+                return;
+            }
+
+            const setText = (id, value) => {
+                const element = document.getElementById(id);
+                if (element instanceof HTMLElement) {
+                    element.textContent = value;
+                }
+            };
+
+            modal.addEventListener('show.bs.modal', (event) => {
+                const trigger = event.relatedTarget;
+                if (!(trigger instanceof HTMLElement)) {
+                    return;
+                }
+
+                bookingId.value = trigger.dataset.bookingId ?? '';
+                setText('cancelBookingReference', trigger.dataset.bookingReference ?? '');
+                setText('cancelBookingCustomer', trigger.dataset.customer ?? '');
+                setText('cancelBookingDate', trigger.dataset.bookingDate ?? '');
+                setText('cancelBookingTimeSlot', trigger.dataset.timeSlot ?? '');
+            });
+        })();
+    </script>
 </main>
 <?php StaffLayout::end(); ?>
 </body>

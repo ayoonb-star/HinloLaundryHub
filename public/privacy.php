@@ -1,0 +1,3 @@
+<?php
+declare(strict_types=1);
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacy Policy | Hinlo Laundry Hub</title><link href="/assets/css/system.css" rel="stylesheet"></head><body class="auth-page"><main class="container py-5"><div class="card auth-panel p-4"><h1 class="h3">Privacy Policy</h1><p>Hinlo Laundry Hub uses your account details and booking information to provide laundry services and communicate about orders.</p><p>Authentication information is protected and should not be shared with others.</p><a href="/authentication/register.php">Back to Create Account</a></div></main></body></html>

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminLayout.php';
-require_once dirname(__DIR__, 2) . '/app/core/AdminDashboardManagement.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminLayout.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminDashboardManagement.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $administrator = RoleMiddleware::requireRole(['Administrator']);
 
@@ -80,7 +80,7 @@ adminPageHeader('Dashboard', 'dashboard', $administrator);
                                 <tr>
                                     <td><?= e($booking['booking_number']) ?></td>
                                     <td><?= e($customerName !== '' ? $customerName : $booking['username']) ?></td>
-                                    <td><?= e($booking['slot_date'] . ' | ' . $booking['slot_code']) ?></td>
+                                    <td><?= e($booking['slot_date']) ?> · <?= e(PickupSchedule::formatWindow($booking['start_time'], $booking['end_time'])) ?></td>
                                     <td><?= e($booking['status']) ?></td>
                                 </tr>
                             <?php endforeach; ?>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/CustomerManagement.php';
+require_once __DIR__ . '/PickupSchedule.php';
 
 class CustomerPortalManagementException extends RuntimeException
 {
@@ -80,6 +81,11 @@ final class CustomerPortalManagement
                 b.created_at,
                 bs.slot_date,
                 bst.slot_code,
+                bst.start_time,
+                bst.end_time,
+                b.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 (
                     SELECT GROUP_CONCAT(bi.notes ORDER BY bi.id SEPARATOR \'; \')
                     FROM booking_items AS bi
@@ -88,6 +94,8 @@ final class CustomerPortalManagement
              FROM bookings AS b
              INNER JOIN booking_slots AS bs ON bs.id = b.booking_slot_id
              INNER JOIN booking_slot_types AS bst ON bst.id = bs.slot_type_id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = b.preferred_pickup_slot_type_id
              WHERE b.customer_id = ?
              ORDER BY b.created_at DESC, b.id DESC
              LIMIT ?'
@@ -104,10 +112,21 @@ final class CustomerPortalManagement
         $customerId = CustomerManagement::validateCustomerId($rawCustomerId);
         self::validateLimit($limit);
         $query = Database::connection()->prepare(
-            'SELECT id, order_number, status, payment_status, total_amount, received_at
-             FROM laundry_orders
-             WHERE customer_id = ?
-             ORDER BY received_at DESC, id DESC
+            'SELECT
+                o.id,
+                o.order_number,
+                o.status,
+                o.payment_status,
+                o.total_amount,
+                o.received_at,
+                o.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time
+             FROM laundry_orders AS o
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = o.preferred_pickup_slot_type_id
+             WHERE o.customer_id = ?
+             ORDER BY o.received_at DESC, o.id DESC
              LIMIT ?'
         );
         $query->bindValue(1, $customerId, PDO::PARAM_STR);
@@ -149,9 +168,13 @@ final class CustomerPortalManagement
                 b.status,
                 b.notes,
                 b.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 b.created_at,
                 bs.slot_date,
                 bst.slot_code,
+                bst.start_time,
+                bst.end_time,
                 (
                     SELECT GROUP_CONCAT(bi.notes ORDER BY bi.id SEPARATOR \'; \')
                     FROM booking_items AS bi
@@ -160,6 +183,8 @@ final class CustomerPortalManagement
              FROM bookings AS b
              INNER JOIN booking_slots AS bs ON bs.id = b.booking_slot_id
              INNER JOIN booking_slot_types AS bst ON bst.id = bs.slot_type_id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = b.preferred_pickup_slot_type_id
              WHERE ' . implode(' AND ', $where) . '
              ORDER BY b.created_at DESC, b.id DESC
              LIMIT ? OFFSET ?'
@@ -191,10 +216,14 @@ final class CustomerPortalManagement
                 bs.slot_date,
                 bst.slot_code,
                 bst.start_time,
-                bst.end_time
+                bst.end_time,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time
              FROM bookings AS b
              INNER JOIN booking_slots AS bs ON bs.id = b.booking_slot_id
              INNER JOIN booking_slot_types AS bst ON bst.id = bs.slot_type_id
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = b.preferred_pickup_slot_type_id
              WHERE b.id = ? AND b.customer_id = ?
              LIMIT 1'
         );
@@ -264,9 +293,13 @@ final class CustomerPortalManagement
                 o.received_at,
                 o.completed_at,
                 o.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 COALESCE(paid.total_paid, 0.00) AS total_paid,
                 GREATEST(o.total_amount - COALESCE(paid.total_paid, 0.00), 0.00) AS remaining_balance
              FROM laundry_orders AS o
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = o.preferred_pickup_slot_type_id
              LEFT JOIN (
                 SELECT order_id, SUM(amount) AS total_paid
                 FROM payments
@@ -300,9 +333,13 @@ final class CustomerPortalManagement
                 o.received_at,
                 o.completed_at,
                 o.preferred_pickup_date,
+                pickup_type.start_time AS preferred_pickup_start_time,
+                pickup_type.end_time AS preferred_pickup_end_time,
                 COALESCE(paid.total_paid, 0.00) AS total_paid,
                 GREATEST(o.total_amount - COALESCE(paid.total_paid, 0.00), 0.00) AS remaining_balance
              FROM laundry_orders AS o
+             LEFT JOIN booking_slot_types AS pickup_type
+                ON pickup_type.id = o.preferred_pickup_slot_type_id
              LEFT JOIN (
                 SELECT order_id, SUM(amount) AS total_paid
                 FROM payments

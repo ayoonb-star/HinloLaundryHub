@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/BookingSlotAvailability.php';
+require_once __DIR__ . '/PickupSchedule.php';
 require_once __DIR__ . '/WalkInOrderManagement.php';
 
 class CustomerBookingManagementException extends RuntimeException
@@ -92,6 +93,11 @@ final class CustomerBookingManagement
         return $query->fetchAll();
     }
 
+    public static function pickupTimeWindows(): array
+    {
+        return PickupSchedule::activeWindows(Database::connection());
+    }
+
     public static function quote(
         mixed $rawServiceId,
         mixed $rawFragranceId,
@@ -119,6 +125,7 @@ final class CustomerBookingManagement
         mixed $rawFragranceId,
         mixed $rawMeasure,
         mixed $rawPickupDate,
+        mixed $rawPickupWindowId,
         mixed $rawNotes
     ): array {
         $customerId = self::validateId($rawCustomerId, 'Customer');
@@ -127,8 +134,7 @@ final class CustomerBookingManagement
         $fragranceId = $rawFragranceId === '' || $rawFragranceId === null
             ? null
             : self::validateId($rawFragranceId, 'fragrance');
-        $pickupDate = self::validatePickupDate($rawPickupDate);
-        $notes = self::composeStaffNotes($pickupDate, self::validateNotes($rawNotes));
+        $customerNotes = self::validateNotes($rawNotes);
 
         $pdo = Database::connection();
         BookingSlotAvailability::ensureNextSevenDays($pdo);
@@ -137,11 +143,28 @@ final class CustomerBookingManagement
         try {
             self::lockActiveCustomer($pdo, $customerId);
             $slot = self::lockAvailableSlot($pdo, $slotId);
-            if ($pickupDate <= (string) $slot['slot_date']) {
+            $pickupSelection = PickupSchedule::validateSelection(
+                $pdo,
+                $rawPickupDate,
+                $rawPickupWindowId,
+                (string) $slot['slot_date'],
+                (string) $slot['start_time']
+            );
+            if ($pickupSelection === null) {
                 throw new CustomerBookingManagementException(
-                    'Preferred pick-up date must be after the selected drop-off date.'
+                    'Choose a pick-up date and time that follows the selected drop-off schedule.'
                 );
             }
+            $pickupDate = $pickupSelection['date'];
+            $pickupWindow = $pickupSelection['window'];
+            $notes = self::composeStaffNotes(
+                $pickupDate,
+                PickupSchedule::formatWindow(
+                    (string) $pickupWindow['start_time'],
+                    (string) $pickupWindow['end_time']
+                ),
+                $customerNotes
+            );
 
             $transactionTime = (string) $pdo->query('SELECT CURRENT_TIMESTAMP()')->fetchColumn();
             if ($transactionTime === '') {
@@ -165,19 +188,35 @@ final class CustomerBookingManagement
 
             $insertBooking = $pdo->prepare(
                 'INSERT INTO bookings
-                    (booking_number, customer_id, booking_slot_id, preferred_pickup_date, service_type, status, notes)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    (
+                        booking_number,
+                        customer_id,
+                        booking_slot_id,
+                        preferred_pickup_date,
+                        preferred_pickup_slot_type_id,
+                        service_type,
+                        status,
+                        notes
+                    )
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $insertBooking->execute([
                 $bookingNumber,
                 $customerId,
                 $slotId,
                 $pickupDate,
+                (string) $pickupWindow['id'],
                 'Drop-off',
                 'Pending',
                 $notes,
             ]);
             $bookingId = (string) $pdo->lastInsertId();
+            self::ensureBookingReservation(
+                $pdo,
+                $slotId,
+                (int) $slot['reserved_count'],
+                (int) $slot['capacity']
+            );
 
             $itemNote = self::quoteSnapshot($quote);
             $insertItem = $pdo->prepare(
@@ -243,6 +282,9 @@ final class CustomerBookingManagement
                 'start_time' => (string) $slot['start_time'],
                 'end_time' => (string) $slot['end_time'],
                 'preferred_pickup_date' => $pickupDate,
+                'preferred_pickup_slot_code' => (string) $pickupWindow['slot_code'],
+                'preferred_pickup_start_time' => (string) $pickupWindow['start_time'],
+                'preferred_pickup_end_time' => (string) $pickupWindow['end_time'],
             ];
         } catch (PDOException $exception) {
             $errorInfo = $exception->errorInfo;
@@ -381,23 +423,15 @@ final class CustomerBookingManagement
         return $option['label'];
     }
 
-    private static function validatePickupDate(mixed $rawPickupDate): string
+    private static function composeStaffNotes(
+        string $pickupDate,
+        string $pickupWindow,
+        ?string $customerNotes
+    ): string
     {
-        if (
-            !is_string($rawPickupDate)
-            || preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/', $rawPickupDate, $matches) !== 1
-            || (int) $matches[1] < 1000
-            || !checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])
-        ) {
-            throw new CustomerBookingManagementException('Select a valid preferred pick-up date.');
-        }
-
-        return $rawPickupDate;
-    }
-
-    private static function composeStaffNotes(string $pickupDate, ?string $customerNotes): string
-    {
-        $notes = ['Preferred pick-up requested: ' . $pickupDate . ' (pending Staff confirmation).'];
+        $notes = [
+            'Preferred pick-up requested: ' . $pickupDate . ' (' . $pickupWindow . '; pending Staff confirmation).',
+        ];
         if ($customerNotes !== null) {
             $notes[] = 'Customer instructions: ' . $customerNotes;
         }
@@ -496,6 +530,47 @@ final class CustomerBookingManagement
         $query->execute([$customerId, 'Customer', 'Active']);
         if ($query->fetchColumn() === false) {
             throw new CustomerBookingManagementException('Customer account is unavailable.');
+        }
+    }
+
+    private static function ensureBookingReservation(
+        PDO $pdo,
+        string $slotId,
+        int $previousReservedCount,
+        int $capacity
+    ): void {
+        $reserve = $pdo->prepare(
+            'UPDATE booking_slots
+             SET reserved_count = reserved_count + 1
+             WHERE id = ? AND reserved_count = ? AND reserved_count < capacity'
+        );
+        $reserve->execute([$slotId, $previousReservedCount]);
+        $affectedRows = $reserve->rowCount();
+        if ($affectedRows === 1) {
+            return;
+        }
+        if ($affectedRows !== 0) {
+            throw new CustomerBookingManagementException('The selected time slot reservation could not be recorded.');
+        }
+
+        // Existing local installs may still have the legacy insert trigger.
+        $counterQuery = $pdo->prepare('SELECT reserved_count FROM booking_slots WHERE id = ? FOR UPDATE');
+        $counterQuery->execute([$slotId]);
+        $currentReservedCount = $counterQuery->fetchColumn();
+
+        $activeBookingsQuery = $pdo->prepare(
+            'SELECT COUNT(*) FROM bookings WHERE booking_slot_id = ? AND status IN (?, ?)'
+        );
+        $activeBookingsQuery->execute([$slotId, 'Pending', 'Confirmed']);
+        $activeBookings = (int) $activeBookingsQuery->fetchColumn();
+
+        if (
+            $currentReservedCount === false
+            || (int) $currentReservedCount !== $previousReservedCount + 1
+            || $activeBookings !== $previousReservedCount + 1
+            || $activeBookings > $capacity
+        ) {
+            throw new CustomerBookingManagementException('The selected time slot reservation could not be recorded.');
         }
     }
 

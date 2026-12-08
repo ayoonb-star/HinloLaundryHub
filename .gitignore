@@ -1,14 +1,12 @@
 .env
 .env.*
 !.env.example
-*.log
+*.log*
+/storage/backups/*
+!/storage/backups/.gitkeep
 /storage/logs/*
 !/storage/logs/.gitkeep
 /vendor/
 /node_modules/
 .DS_Store
 Thumbs.db
-
-
-/storage/backups/*
-!/storage/backups/.gitkeep

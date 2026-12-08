@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/Environment.php';
+
 final class Database
 {
     private static ?PDO $connection = null;
@@ -12,6 +14,7 @@ final class Database
             return self::$connection;
         }
 
+        Environment::load();
         $config = require dirname(__DIR__) . '/config/database.php';
         $dsn = sprintf(
             'mysql:host=%s;port=%s;dbname=%s;charset=%s',
@@ -32,8 +35,8 @@ final class Database
                     PDO::ATTR_EMULATE_PREPARES => false,
                 ]
             );
-        } catch (PDOException $exception) {
-            error_log('Database connection failed: ' . $exception->getMessage());
+        } catch (PDOException) {
+            error_log('Database connection failed.');
             throw new RuntimeException('Database connection is unavailable.');
         }
 

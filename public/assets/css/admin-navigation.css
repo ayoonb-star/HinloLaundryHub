@@ -1,0 +1,20 @@
+.admin-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+}
+
+.admin-nav a {
+    color: #446173;
+    padding: .5rem .75rem;
+    border-radius: .65rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.admin-nav a:hover,
+.admin-nav a.active {
+    color: #075d78;
+    background: var(--hh-soft, #e7f6f8);
+}

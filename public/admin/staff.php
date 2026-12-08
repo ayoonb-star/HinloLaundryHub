@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
-require_once dirname(__DIR__, 2) . '/app/core/StaffManagement.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/AdminLayout.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
+require_once HINLO_APP_ROOT . '/app/core/StaffManagement.php';
 
 $administrator = RoleMiddleware::requireRole(['Administrator']);
 
@@ -212,6 +213,7 @@ try {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Staff Management | Hinlo Laundry Hub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/assets/css/admin-navigation.css" rel="stylesheet">
 </head>
 <body>
 <main class="container py-5">
@@ -222,17 +224,7 @@ try {
         </div>
         <a class="btn btn-outline-secondary" href="/admin/dashboard.php">Administrator Dashboard</a>
     </div>
-    <nav class="nav nav-pills flex-wrap gap-1 mb-4" aria-label="Administrator navigation">
-        <a class="nav-link" href="/admin/dashboard.php">Dashboard</a>
-        <a class="nav-link" href="/admin/customers.php">Customers</a>
-        <a class="nav-link active" aria-current="page" href="/admin/staff.php">Staff</a>
-        <a class="nav-link" href="/admin/services.php">Services</a>
-        <a class="nav-link" href="/admin/pricing.php">Pricing</a>
-        <a class="nav-link" href="/admin/fragrances.php">Fragrances</a>
-        <a class="nav-link" href="/admin/reports.php">Reports</a>
-        <a class="nav-link" href="/admin/settings.php">Settings</a>
-        <a class="nav-link" href="/admin/activity_logs.php">Activity Logs</a>
-    </nav>
+    <?php adminPageNavigation('staff'); ?>
 
     <?php if (is_string($flash) && $flash !== ''): ?>
         <div class="alert alert-success" role="status"><?= e($flash) ?></div>

@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
+require_once HINLO_APP_ROOT . '/app/core/AuthenticationService.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -24,7 +25,13 @@ $registrationSuccess = isset($_SESSION['customer_registration_flash'])
     && is_string($_SESSION['customer_registration_flash'])
     ? $_SESSION['customer_registration_flash']
     : '';
+$registrationFlashType = isset($_SESSION['customer_registration_flash_type'])
+    && is_string($_SESSION['customer_registration_flash_type'])
+    && in_array($_SESSION['customer_registration_flash_type'], ['success', 'warning'], true)
+    ? $_SESSION['customer_registration_flash_type']
+    : 'success';
 unset($_SESSION['customer_registration_flash']);
+unset($_SESSION['customer_registration_flash_type']);
 
 try {
     $currentUser = RoleMiddleware::currentUser();
@@ -70,8 +77,13 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
             $normalizedIdentifier = $isEmail ? strtolower($identifier) : $identifier;
 
             try {
+                $pdo = Database::connection();
+                if (AuthenticationService::isLoginLimited($pdo, $identifier)) {
+                    http_response_code(429);
+                    $errors[] = 'Too many login attempts. Please try again after 15 minutes.';
+                } else {
                 $query = Database::connection()->prepare(
-                    'SELECT id, password_hash, role
+                    'SELECT id, password_hash, role, email_verified_at
                      FROM users
                      WHERE (username = ? OR email = ?) AND status = ?
                      LIMIT 2'
@@ -92,6 +104,15 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
                 }
 
                 if ($account !== false) {
+                    if ((string) $account['role'] === 'Customer' && $account['email_verified_at'] === null) {
+                        AuthenticationService::recordLoginAttempt($pdo, $identifier);
+                        http_response_code(403);
+                        $errors[] = 'Verify your email address before signing in.';
+                        $account = false;
+                    }
+                }
+
+                if ($account !== false) {
                     if (!session_regenerate_id(true)) {
                         error_log('Login could not regenerate the session identifier.');
                         http_response_code(500);
@@ -100,12 +121,39 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
                         $_SESSION = [];
                         $_SESSION['user_id'] = (string) $account['id'];
 
+                        $updateLogin = $pdo->prepare(
+                            'UPDATE users SET last_login_at = NOW() WHERE id = ?'
+                        );
+                        $updateLogin->execute([(string) $account['id']]);
+                        AuthenticationService::clearLoginAttempts($pdo, $identifier);
+
+                        if (($_POST['remember'] ?? null) === '1') {
+                            $rememberToken = AuthenticationService::createToken(
+                                $pdo,
+                                (string) $account['id'],
+                                'remember',
+                                30 * 24 * 60 * 60
+                            );
+                            $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                            setcookie('HINLOREMEMBER', $rememberToken, [
+                                'expires' => time() + (30 * 24 * 60 * 60),
+                                'path' => '/',
+                                'secure' => $secure,
+                                'httponly' => true,
+                                'samesite' => 'Lax',
+                            ]);
+                        }
+
                         $destination = RoleMiddleware::dashboardPath((string) $account['role']);
                         header('Location: ' . $destination, true, 303);
                         exit;
                     }
                 } else {
-                    $errors[] = 'Invalid username/email or password.';
+                    if (!isset($errors[0])) {
+                        AuthenticationService::recordLoginAttempt($pdo, $identifier);
+                        $errors[] = 'Invalid username/email or password.';
+                    }
+                }
                 }
             } catch (PDOException | RuntimeException $exception) {
                 error_log('Login authentication query failed: ' . get_class($exception));
@@ -150,7 +198,7 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
             <?php endif; ?>
 
             <?php if ($registrationSuccess !== ''): ?>
-                <div class="alert alert-success" role="status"><?= e($registrationSuccess) ?></div>
+                <div class="alert alert-<?= e($registrationFlashType) ?>" role="<?= $registrationFlashType === 'success' ? 'status' : 'alert' ?>"><?= e($registrationSuccess) ?></div>
             <?php endif; ?>
 
             <?php if (!$databaseUnavailable): ?>
@@ -173,23 +221,48 @@ if ($requestMethod === 'POST' && !$databaseUnavailable) {
 
                     <div class="mb-4">
                         <label for="password" class="form-label">Password</label>
-                        <input
-                            type="password"
-                            class="form-control"
-                            id="password"
-                            name="password"
-                            maxlength="72"
-                            autocomplete="current-password"
-                            required
-                        >
+                        <div class="input-group">
+                            <input
+                                type="password"
+                                class="form-control"
+                                id="password"
+                                name="password"
+                                maxlength="72"
+                                autocomplete="current-password"
+                                required
+                            >
+                            <button class="btn btn-outline-secondary" type="button" id="password-toggle">Show</button>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="remember" name="remember" value="1">
+                            <label class="form-check-label" for="remember">Remember me on this device</label>
+                        </div>
+                        <a href="/authentication/forgot-password.php">Forgot Password?</a>
                     </div>
 
                     <button type="submit" class="btn btn-primary">Sign In</button>
+                    <a class="ms-2" href="/authentication/resend-verification.php">Resend verification email</a>
                 </form>
             <?php endif; ?>
             <p class="mt-4 mb-0 text-secondary">Don't have an account? <a href="/authentication/register.php">Create Account</a></p>
         </div>
     </div>
 </main>
+<script>
+(() => {
+    const input = document.getElementById('password');
+    const button = document.getElementById('password-toggle');
+    if (input && button) {
+        button.addEventListener('click', () => {
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            button.textContent = show ? 'Hide' : 'Show';
+        });
+    }
+})();
+</script>
 </body>
 </html>

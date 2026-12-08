@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerBookingManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerLayout.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerBookingManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerLayout.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Customer']);
 
@@ -29,6 +29,7 @@ $input = [
     'fragrance_id' => '',
     'measure' => '',
     'pickup_date' => '',
+    'pickup_slot_type_id' => '',
     'notes' => '',
 ];
 $requestedServiceId = $_GET['service_id'] ?? null;
@@ -40,6 +41,7 @@ if (
     $input['service_id'] = $requestedServiceId;
 }
 $slots = [];
+$pickupTimeWindows = [];
 $catalog = null;
 
 if (!isset($_SESSION['customer_booking_nonce']) || !is_string($_SESSION['customer_booking_nonce'])) {
@@ -84,6 +86,7 @@ if ($requestMethod === 'POST') {
                     $_POST['fragrance_id'] ?? '',
                     $_POST['measure'] ?? null,
                     $_POST['pickup_date'] ?? null,
+                    $_POST['pickup_slot_type_id'] ?? null,
                     $_POST['notes'] ?? ''
                 );
                 unset($_SESSION['customer_booking_nonce']);
@@ -100,6 +103,9 @@ if ($requestMethod === 'POST') {
                     'start_time' => $result['start_time'],
                     'end_time' => $result['end_time'],
                     'preferred_pickup_date' => $result['preferred_pickup_date'],
+                    'preferred_pickup_slot_code' => $result['preferred_pickup_slot_code'],
+                    'preferred_pickup_start_time' => $result['preferred_pickup_start_time'],
+                    'preferred_pickup_end_time' => $result['preferred_pickup_end_time'],
                 ];
                 header('Location: /customer/bookings.php?created=1', true, 303);
                 exit;
@@ -120,6 +126,7 @@ if ($requestMethod === 'POST') {
 try {
     $catalog = CustomerBookingManagement::catalog();
     $slots = CustomerBookingManagement::availableSlots();
+    $pickupTimeWindows = CustomerBookingManagement::pickupTimeWindows();
 } catch (PDOException | RuntimeException $exception) {
     error_log('Customer booking options could not be loaded: ' . get_class($exception));
     http_response_code(503);
@@ -164,6 +171,9 @@ CustomerLayout::start(
     <?php if ($slots === []): ?>
         <div class="alert alert-info" role="status">There are no available drop-off slots in the next seven days. Please check again later.</div>
     <?php endif; ?>
+    <?php if ($pickupTimeWindows === []): ?>
+        <div class="alert alert-warning" role="alert">Pick-up time windows are unavailable. Booking confirmation is disabled until the shop schedule can be loaded.</div>
+    <?php endif; ?>
 
     <?php if ($bookableServices === []): ?>
         <div class="alert alert-info" role="status">There are currently no active services with a configured general price available for customer booking.</div>
@@ -171,7 +181,12 @@ CustomerLayout::start(
         <div class="row g-4 align-items-start">
             <div class="col-lg-8">
                 <section class="customer-booking-card" aria-label="Drop-off booking details">
-                    <form method="post" action="/customer/booking.php">
+                    <form
+                        method="post"
+                        action="/customer/booking.php"
+                        data-pickup-schedule
+                        data-dropoff-select="slot_id"
+                    >
                         <?= csrfField() ?>
                         <input type="hidden" name="booking_nonce" value="<?= e($bookingNonce) ?>">
 
@@ -239,8 +254,13 @@ CustomerLayout::start(
                             <select class="form-select" id="slot_id" name="slot_id" required>
                                 <option value="">Choose an available date and time</option>
                                 <?php foreach ($slots as $slot): ?>
-                                    <option value="<?= e($slot['id']) ?>" data-slot-date="<?= e($slot['slot_date']) ?>" <?= $input['slot_id'] === (string) $slot['id'] ? 'selected' : '' ?>>
-                                        <?= e(date('D, M j, Y', strtotime((string) $slot['slot_date']))) ?> · <?= e($slot['slot_code']) ?> (<?= e($slot['remaining_capacity']) ?> remaining)
+                                    <option
+                                        value="<?= e($slot['id']) ?>"
+                                        data-slot-date="<?= e($slot['slot_date']) ?>"
+                                        data-start-time="<?= e($slot['start_time']) ?>"
+                                        <?= $input['slot_id'] === (string) $slot['id'] ? 'selected' : '' ?>
+                                    >
+                                        <?= e(date('D, M j, Y', strtotime((string) $slot['slot_date']))) ?> · <?= e(PickupSchedule::formatWindow((string) $slot['start_time'], (string) $slot['end_time'])) ?> (<?= e($slot['remaining_capacity']) ?> remaining)
                                     </option>
                                 <?php endforeach; ?>
                             </select>
@@ -249,11 +269,24 @@ CustomerLayout::start(
                         <div class="customer-booking-step">
                             <div class="customer-step-heading">
                                 <span>05</span>
-                                <div><h2>Choose preferred pick-up date</h2><p>This is a request; Staff will confirm the actual pick-up date.</p></div>
+                                <div><h2>Choose preferred pick-up date and time</h2><p>This is a request; Staff will confirm the actual pick-up schedule.</p></div>
                             </div>
                             <label class="form-label" for="pickup_date">Preferred pick-up date</label>
-                            <input class="form-control" id="pickup_date" name="pickup_date" type="date" value="<?= e($input['pickup_date']) ?>" required>
-                            <div class="form-text">Pick-up must be after the selected drop-off date.</div>
+                            <input class="form-control" id="pickup_date" name="pickup_date" type="date" data-pickup-date value="<?= e($input['pickup_date']) ?>" required>
+                            <label class="form-label mt-3" for="pickup_slot_type_id">Preferred pick-up time</label>
+                            <select class="form-select" id="pickup_slot_type_id" name="pickup_slot_type_id" data-pickup-window required>
+                                <option value="">Choose a pick-up window</option>
+                                <?php foreach ($pickupTimeWindows as $window): ?>
+                                    <option
+                                        value="<?= e($window['id']) ?>"
+                                        data-start-time="<?= e($window['start_time']) ?>"
+                                        <?= $input['pickup_slot_type_id'] === (string) $window['id'] ? 'selected' : '' ?>
+                                    >
+                                        <?= e(PickupSchedule::formatWindow((string) $window['start_time'], (string) $window['end_time'])) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="form-text">Morning drop-offs may request same-day afternoon or a later window. Afternoon drop-offs may request the following day or later. Available windows follow the shop schedule.</div>
                         </div>
 
                         <div class="customer-booking-step customer-booking-notes">
@@ -295,8 +328,7 @@ CustomerLayout::start(
                                 <div><h2>Confirm booking</h2><p>This is a booking estimate, not a payment request. Staff confirms your final order total after drop-off.</p></div>
                             </div>
                             <div class="d-flex flex-wrap gap-2">
-                                <button class="btn customer-button-outline" type="submit" name="action" value="preview">Calculate estimate</button>
-                                <button class="btn customer-button-primary" type="submit" name="action" value="create" <?= $slots === [] ? 'disabled' : '' ?>>Confirm booking</button>
+                                <button class="btn customer-button-primary" type="submit" name="action" value="create" <?= $slots === [] || $pickupTimeWindows === [] ? 'disabled' : '' ?>>Confirm booking</button>
                             </div>
                             <p class="customer-booking-policy">One booking selects one independently priced service/package. Package prices must be configured in the database; no drying, folding, or ironing fee is inferred or added.</p>
                         </div>
@@ -331,4 +363,5 @@ CustomerLayout::start(
         </div>
     <?php endif; ?>
 <?php endif; ?>
+<script src="/assets/js/pickup-schedule.js" defer></script>
 <?php CustomerLayout::end(); ?>

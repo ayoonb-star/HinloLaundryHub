@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PickupSchedule.php';
 
 final class WalkInOrderException extends RuntimeException
 {
@@ -182,10 +183,24 @@ final class WalkInOrderManagement
         return $availableServices;
     }
 
+    public static function pickupScheduleOptions(): array
+    {
+        $pdo = Database::connection();
+        $context = PickupSchedule::currentWalkInContext($pdo);
+
+        return [
+            'windows' => PickupSchedule::activeWindows($pdo),
+            'date' => $context['date'],
+            'is_morning' => $context['is_morning'],
+            'minimum_date' => $context['minimum_date'],
+        ];
+    }
+
     public static function createOrder(
         mixed $customerId,
         mixed $rawCustomerName,
         mixed $rawPreferredPickupDate,
+        mixed $rawPreferredPickupWindowId,
         string $staffId,
         mixed $rawItems
     ): array
@@ -197,7 +212,6 @@ final class WalkInOrderManagement
         $staffId = self::validateId($staffId, 'staff');
         $items = self::normalizeItems($rawItems);
         $pdo = Database::connection();
-        $preferredPickupDate = self::normalizePreferredPickupDate($pdo, $rawPreferredPickupDate);
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $pdo->beginTransaction();
@@ -220,6 +234,21 @@ final class WalkInOrderManagement
                 if ($transactionTime === '') {
                     throw new RuntimeException('The database transaction time is unavailable.');
                 }
+                $pickupContext = PickupSchedule::currentWalkInContext($pdo);
+                $pickupSelection = PickupSchedule::validateSelection(
+                    $pdo,
+                    $rawPreferredPickupDate,
+                    $rawPreferredPickupWindowId,
+                    (string) $pickupContext['date'],
+                    (string) $pickupContext['time']
+                );
+                if ($pickupSelection === null) {
+                    throw new WalkInOrderException(
+                        'Choose a pick-up date and time that follows the current walk-in schedule.'
+                    );
+                }
+                $preferredPickupDate = $pickupSelection['date'];
+                $pickupWindow = $pickupSelection['window'];
 
                 $totalCents = 0;
                 $orderItems = [];
@@ -305,9 +334,10 @@ final class WalkInOrderManagement
                             status,
                             total_amount,
                             payment_status,
-                            preferred_pickup_date
+                            preferred_pickup_date,
+                            preferred_pickup_slot_type_id
                         )
-                     VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
                 $insertOrder->execute([
                     $customerId,
@@ -318,6 +348,7 @@ final class WalkInOrderManagement
                     $totalAmount,
                     'Unpaid',
                     $preferredPickupDate,
+                    (string) $pickupWindow['id'],
                 ]);
                 $orderId = (string) $pdo->lastInsertId();
 
@@ -384,6 +415,13 @@ final class WalkInOrderManagement
                     'customer_name' => $customerName,
                     'total_amount' => $totalAmount,
                     'preferred_pickup_date' => $preferredPickupDate,
+                    'preferred_pickup_slot_code' => (string) $pickupWindow['slot_code'],
+                    'preferred_pickup_start_time' => (string) $pickupWindow['start_time'],
+                    'preferred_pickup_end_time' => (string) $pickupWindow['end_time'],
+                    'preferred_pickup_time_range' => PickupSchedule::formatWindow(
+                        (string) $pickupWindow['start_time'],
+                        (string) $pickupWindow['end_time']
+                    ),
                 ];
             } catch (PDOException $exception) {
                 if ($pdo->inTransaction()) {
@@ -491,26 +529,6 @@ final class WalkInOrderManagement
         }
 
         return $name;
-    }
-
-    private static function normalizePreferredPickupDate(PDO $pdo, mixed $value): string
-    {
-        if (!is_string($value) || preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/', $value) !== 1) {
-            throw new WalkInOrderException('Select a valid preferred pick-up date.');
-        }
-
-        $dateQuery = $pdo->prepare('SELECT DATE_FORMAT(CURRENT_DATE(), ?)');
-        $dateQuery->execute(['%Y-%m-%d']);
-        $today = (string) $dateQuery->fetchColumn();
-        [$year, $month, $day] = array_map('intval', explode('-', $value));
-        if (!checkdate($month, $day, $year)) {
-            throw new WalkInOrderException('Select a valid preferred pick-up date.');
-        }
-        if ($value < $today) {
-            throw new WalkInOrderException('Preferred pick-up date cannot be earlier than the order creation date.');
-        }
-
-        return $value;
     }
 
     private static function lockActiveCustomer(PDO $pdo, string $customerId): array

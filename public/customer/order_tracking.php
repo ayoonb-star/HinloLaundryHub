@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/core/bootstrap.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerPortalManagement.php';
-require_once dirname(__DIR__, 2) . '/app/core/CustomerLayout.php';
-require_once dirname(__DIR__, 2) . '/app/middleware/RoleMiddleware.php';
+require_once dirname(__DIR__) . '/_application_bootstrap.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerPortalManagement.php';
+require_once HINLO_APP_ROOT . '/app/core/CustomerLayout.php';
+require_once HINLO_APP_ROOT . '/app/middleware/RoleMiddleware.php';
 
 $user = RoleMiddleware::requireRole(['Customer']);
 
@@ -148,7 +148,7 @@ CustomerLayout::start($user, 'orders', 'Order Tracking', 'Follow the processing 
 
             <div class="row g-3 mt-2 mb-4">
                 <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Received</div><div><?= e($detail['received_at']) ?></div></div>
-                <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Customer's requested pick-up date</div><div><?= e($detail['preferred_pickup_date'] ?? 'Not recorded') ?></div><small class="text-secondary">Subject to Staff confirmation</small></div>
+                <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Customer's requested pick-up</div><div><?= e($detail['preferred_pickup_date'] ?? 'Not recorded') ?></div><small class="text-secondary"><?= e(PickupSchedule::formatWindow($detail['preferred_pickup_start_time'] ?? null, $detail['preferred_pickup_end_time'] ?? null)) ?> · Subject to Staff confirmation</small></div>
                 <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Completed</div><div><?= e($detail['completed_at'] ?? 'Not completed') ?></div></div>
                 <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Order total</div><div>PHP <?= e($detail['total_amount']) ?></div></div>
                 <div class="col-sm-6 col-lg-3"><div class="small text-secondary">Payment status</div><div><?= e($detail['payment_status']) ?></div></div>
@@ -216,12 +216,13 @@ CustomerLayout::start($user, 'orders', 'Order Tracking', 'Follow the processing 
         <?php else: ?>
             <div class="table-responsive">
                 <table class="table align-middle">
-                    <thead><tr><th>Order</th><th>Received</th><th>Status</th><th>Total</th><th>Payment</th><th></th></tr></thead>
+                    <thead><tr><th>Order</th><th>Received</th><th>Preferred pick-up</th><th>Status</th><th>Total</th><th>Payment</th><th></th></tr></thead>
                     <tbody>
                         <?php foreach ($orders as $order): ?>
                             <tr>
                                 <td><?= e($order['order_number']) ?></td>
                                 <td><?= e($order['received_at']) ?></td>
+                                <td><?= e($order['preferred_pickup_date'] ?? 'Not recorded') ?><br><span class="small text-secondary"><?= e(PickupSchedule::formatWindow($order['preferred_pickup_start_time'] ?? null, $order['preferred_pickup_end_time'] ?? null)) ?></span></td>
                                 <td><span class="badge <?= e($statusClasses[$order['status']] ?? 'text-bg-secondary') ?>"><?= e($order['status']) ?></span></td>
                                 <td>PHP <?= e($order['total_amount']) ?></td>
                                 <td><?= e($order['payment_status']) ?></td>
