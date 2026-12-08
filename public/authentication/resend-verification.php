@@ -53,11 +53,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resend Verification | Hinlo Laundry Hub</title><link href="/assets/css/system.css" rel="stylesheet"></head>
-<body class="auth-page"><main class="container py-5 auth-shell"><div class="row justify-content-center"><div class="col-lg-6 col-xl-5 auth-panel">
+<title>Resend Verification | Hinlo Laundry Hub</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="/assets/css/system.css" rel="stylesheet"></head>
+<body class="auth-page"><main class="container py-5 auth-shell"><div class="row justify-content-center"><div class="col-lg-6 col-xl-5 auth-panel rounded-0">
 <h1 class="h3 mb-3">Resend Verification</h1>
-<?php if ($errors !== []): ?><div class="alert alert-danger"><ul class="mb-0"><?php foreach ($errors as $error): ?><li><?= e($error) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
-<?php if ($message !== ''): ?><div class="alert alert-<?= e($messageType) ?>" role="<?= $messageType === 'success' ? 'status' : 'alert' ?>"><?= e($message) ?></div><?php endif; ?>
+<?php if ($errors !== []): ?><div class="alert alert-danger rounded-0"><ul class="mb-0"><?php foreach ($errors as $error): ?><li><?= e($error) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
+<?php if ($message !== ''): ?><div class="alert alert-<?= e($messageType) ?> rounded-0" role="<?= $messageType === 'success' ? 'status' : 'alert' ?>"><?= e($message) ?></div><?php endif; ?>
 <form method="post">
 <?= csrfField() ?>
 <div class="mb-3"><label class="form-label" for="email">Email address</label><input class="form-control" id="email" name="email" type="email" maxlength="191" value="<?= e($email) ?>" required></div>

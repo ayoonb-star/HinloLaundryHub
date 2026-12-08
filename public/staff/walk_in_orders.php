@@ -604,9 +604,6 @@ $renderOrderItem = static function (string $index, array $oldItem = []) use ($av
             </div>
         </section>
 
-        <div class="alert alert-light border" role="note">
-            Special instructions are not saved because the existing order and order-item schema has no instructions field.
-        </div>
     </form>
 </main>
 <?php StaffLayout::end(); ?>
